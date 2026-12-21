@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"name": "build", "cmd": "swift build -c release"},
+    {"name": "test", "cmd": "swift test"}
+  ],
+  "e2e": "Install the app, take a screenshot over MCP, do one task in a real app"
+}

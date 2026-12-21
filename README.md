@@ -1,0 +1,131 @@
+# usecomputer
+
+**Lets Claude use your Mac the way you do: it looks at the screen, clicks, types, and talks to you in a small chat box that stays on top.**
+
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey.svg)
+![Swift, no dependencies](https://img.shields.io/badge/Swift-no%20dependencies-orange.svg)
+
+[Türkçe](README.tr.md)
+
+<img src="docs/chat-box.png" width="340" alt="The chat box while Claude works, with the stop button, the settings gear and the plan limit ring.">
+
+An MCP server and a native Mac app in one binary. It controls any app through screenshots, mouse and keyboard, so the app needs no API and no CLI. It also runs terminal commands.
+
+Write `Open WhatsApp and tell Ayşe "On my way"` in the chat box. Claude opens the app, finds the chat, checks the name in the header, types and sends. If there are two Ayşes, it asks you which one.
+
+The chat box itself is in Turkish for now. You can write to Claude in any language.
+
+## Install
+
+You need macOS 14 or later, Xcode, a code signing identity (a free Apple Development one is enough) and [Claude Code](https://claude.com/claude-code).
+
+```bash
+git clone https://github.com/devrim-1283/usecomputer.git && cd usecomputer && ./scripts/build-app.sh
+```
+
+```bash
+claude mcp add --scope user usecomputer -- ~/Applications/UseComputer.app/Contents/MacOS/UseComputer mcp
+```
+
+Open `~/Applications/UseComputer.app`. The chat box asks for two permissions, and only you can turn them on:
+
+- **Accessibility**, to click and type.
+- **Screen Recording**, to see. Press the restart button in the chat box after you turn it on.
+
+There is no API key and no `.env` file. The chat box uses the Claude Code login you already have.
+
+## Two ways to use it
+
+**From the chat box.** It starts Claude Code in the background with only these tools. No other app has to be open.
+
+**From Claude Code, or any MCP client.** While that session controls the Mac, what you write in the chat box goes to it. When it finishes, the box answers by itself again.
+
+Press **Esc** or **Durdur** (Stop) at any time. Nothing moves again until you write.
+
+## Tools
+
+| Area | Tools |
+|---|---|
+| Screen | `screenshot`, `ui_read`, `wait` |
+| Mouse and keyboard | `click`, `move`, `drag`, `scroll`, `type`, `key` |
+| Apps and terminal | `app_list`, `app_open`, `app_quit`, `shell` |
+| Chat | `chat_say`, `chat_ask`, `chat_wait`, `chat_box` |
+| Notes | `notes_search`, `notes_read`, `notes_write` |
+
+## Policy
+
+By default the app asks before it uses an app for the first time and before every command. The rules live in `~/Library/Application Support/UseComputer/policy.json` and apply at once:
+
+```json
+{
+  "defaultApp": "ask",
+  "apps": { "com.apple.Safari": "allow", "com.apple.mail": "deny" },
+  "shell": "ask"
+}
+```
+
+| Key | Value | Default |
+|---|---|---|
+| `defaultApp` | `allow`, `ask` or `deny` for apps without their own rule | `ask` |
+| `apps` | a rule per bundle id | none |
+| `shell` | `allow`, `ask` or `deny` | `ask` |
+| `permissionDialogs` | `allow`, `ask` or `deny` for clicking macOS "X wants to access Y" dialogs | `ask` |
+| `auditTypedText` | keep typed text in the audit log | `false` |
+| `auditRetentionDays` | days to keep the audit log | `90` |
+| `maxScreenshotEdge` | long edge of a screenshot in pixels | `1440` |
+| `agentModel` | model for the chat box | `opus` |
+| `claudePath` | path of `claude`, if it is not in a usual place | none |
+| `notesFolder` | where Claude keeps its own notes | next to the policy |
+| `notesVault` | a folder of Markdown notes it may read, such as an Obsidian vault | none |
+
+- **Company rules.** An administrator can put the same file at `/Library/Application Support/UseComputer/policy.json`. Its values win over the user's.
+- **Work without asking.** "Sormadan çalış" in the settings menu allows every app and command.
+- **Permission dialogs.** "İzin pencerelerine bas" lets Claude click Allow when the task needs that access. This includes dialogs about UseComputer itself.
+- **Always closed.** Password managers, macOS password windows, and the Claude desktop app cannot be opened by any setting, and their windows are left out of screenshots. Otherwise Claude could approve its own requests.
+- **Password fields.** Typing is refused while one is active.
+- **Broken file.** If the policy cannot be read, everything is denied.
+
+The ring in the chat box shows how full the chat's context is. Click it for the numbers. It turns orange at 80%. It covers the built-in Claude only, because outside sessions do not report theirs.
+
+The ring next to the send button shows how much of your Claude plan's 5-hour limit is used. Click it for the weekly limit and the reset times. It is read every five minutes and costs no quota.
+
+Claude can shrink or hide the chat box while it works, for example during full-screen video. The box returns when the task ends or Claude has a question. Esc still stops it.
+
+The settings menu opens from the gear in the chat box and from the menu bar.
+
+## Notes
+
+Claude saves what it learns about your apps as short Markdown files, and looks there before the next task. It writes only into `notesFolder`. With `notesVault` it can also search and read your own notes. If the folder is in Documents, macOS asks once for access.
+
+## Privacy
+
+- Notes that Claude reads are sent to the model you use.
+
+- UseComputer never writes screenshots to disk. They go from memory to the model you use.
+- The chat box keeps no session history. An outside Claude Code session does store the pictures it receives, in its own history.
+- Every tool call adds one line to `~/Library/Application Support/UseComputer/audit/`. Commands are logged in full, typed text only by its length.
+
+## Limits
+
+- Any program that runs as your macOS user can connect to the local socket. With "work without asking" on, it can control the Mac too. See [SECURITY.md](SECURITY.md).
+- It does not work while the screen is locked.
+- You share one mouse and one keyboard with it. If you switch to another app, it waits until your hands are still, brings its app back and types there. It never clicks a spot that another app has covered.
+- A model can misread a screen. Stay near the Mac for anything you cannot undo.
+- The app is not notarized, so build it on the Mac that runs it.
+
+## Development
+
+```bash
+swift test
+```
+
+```bash
+python3 scripts/mcp_client.py .build/debug/UseComputer screenshot '{}'
+```
+
+`scripts/app_tour.py` opens the installed apps one by one and checks that each can be seen and read. The design is in [docs/design.md](docs/design.md).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,17 @@
+.build/
+dist/
+.DS_Store
+
+# Local state and secrets never belong in the repository
+.env
+.env.*
+!.env.example
+policy.json
+audit/
+*.p12
+*.pem
+*.key
+*.mobileprovision
+
+# Pictures from manual test runs
+shot-*.jpg
