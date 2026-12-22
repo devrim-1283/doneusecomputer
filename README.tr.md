@@ -54,7 +54,7 @@ Durdurmak için Esc'e ya da "Durdur"a bas. Yeniden yazana kadar hiçbir şeye do
 
 ## Kurallar
 
-Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında durur, değişiklik hemen geçerli olur. Kutudaki halka sohbet hafızasının (context) doluluğunu gösterir, tıklayınca sayılar açılır, %80'de turuncuya döner. Yalnız kutudaki Claude'u ölçer. Gönder düğmesinin sağındaki halka 5 saatlik limiti gösterir, tıklayınca haftalık limit ve sıfırlanma saatleri de açılır. Tam ekran işlerde Claude kutuyu küçültüp gizleyebilir, iş bitince ya da soru sorunca kutu geri gelir. Kutu gizliyken de Esc durdurur. Ayarlar menüsü kutudaki dişliden ya da menü çubuğundan açılır. "Sormadan çalış" tüm uygulamaları ve komutları onaysız açar. "İzin pencerelerine bas" açıkken Claude, görev o erişimi gerektiriyorsa macOS penceresinde İzin Ver'e basar. Buna UseComputer'ın kendi izin pencereleri de dahildir.
+Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında durur, değişiklik hemen geçerli olur. Kutudaki halka sohbet hafızasının (context) doluluğunu gösterir, fareyle üstüne gelince sayılar açılır, %80'de turuncuya döner. Yalnız kutudaki Claude'u ölçer. Gönder düğmesinin sağındaki halka 5 saatlik limiti gösterir, üstüne gelince haftalık limit ve sıfırlanma saatleri de açılır. Tam ekran işlerde Claude kutuyu küçültüp gizleyebilir, iş bitince ya da soru sorunca kutu geri gelir. Kutu gizliyken de Esc durdurur. Ayarlar menüsü kutudaki dişliden ya da menü çubuğundan açılır. "Sormadan çalış" tüm uygulamaları ve komutları onaysız açar. "İzin pencerelerine bas" açıkken Claude, görev o erişimi gerektiriyorsa macOS penceresinde İzin Ver'e basar. Buna UseComputer'ın kendi izin pencereleri de dahildir.
 
 | Anahtar | Değer | Varsayılan |
 |---|---|---|

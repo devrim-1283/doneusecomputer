@@ -41,7 +41,7 @@ pub fn prepare(policy: &Policy, say: &dyn Fn(&str)) -> Res<PathBuf> {
 }
 
 fn install(custom: Option<&str>, say: &dyn Fn(&str)) -> Res<PathBuf> {
-    let output = shell::run(INSTALL, None, 900.0, &Cancel::default())?;
+    let output = shell::run(INSTALL, None, 1800.0, &Cancel::default())?;
     let claude = find_claude(custom).map_err(|_| format!("Claude Code kurulamadı. İnternet bağlantını denetleyip UseComputer'ı yeniden aç.\n{}", clip(&output, 600)))?;
     say("Claude Code kuruldu.");
     Ok(claude)

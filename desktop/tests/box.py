@@ -54,7 +54,18 @@ check("hides at once and comes back when the app is opened again", hidden and bo
 click(26, from_top=26); picture("8-small")
 check("gets small", box()[2] == 250 and box()[3] < 80)
 click(26, from_top=26)
-click(24, 32); picture("9-limits"); click(24, 32)
+def point(from_right, from_bottom=None, from_top=None):
+    x, y, width, height = box()
+    run("xdotool", "mousemove", str(x + width - from_right), str(y + height - from_bottom if from_top is None else y + from_top)); time.sleep(0.8)
+def pixels(): return subprocess.run(["import", "-window", "root", "rgb:-"], capture_output=True).stdout
+point(170, 32); plain, before = box(), pixels()
+point(28, 32); picture("9-limits")
+check("the limits lie over the box while the mouse is on the ring", box() == plain and pixels() != before)
+point(170, 32); time.sleep(0.4)
+check("and go with it", pixels() == before)
+point(110, from_top=26); picture("9-context"); same = box() == plain and pixels() != before
+point(170, from_top=80); check("the mouse can move onto the context card", pixels() != before and same)
+point(170, 32); time.sleep(0.4)
 click(54, from_top=26); picture("10-settings"); click(54, from_top=26)
 # The agent sees and clicks what is beneath the box.
 def tool(name, **arguments):

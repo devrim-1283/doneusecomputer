@@ -39,7 +39,7 @@ import Foundation
         if let path = try? Self.findClaude(policy.claudePath) { return path }
         guard policy.installClaude else { return try Self.findClaude(policy.claudePath) }
         hub.post(.note, "Claude Code bu bilgisayarda yok, kuruluyor. Birkaç dakika sürebilir.")
-        let output = try await Shell.run(Self.install, cwd: nil, timeout: 900)
+        let output = try await Shell.run(Self.install, cwd: nil, timeout: 1800)
         guard let path = try? Self.findClaude(policy.claudePath) else {
             throw ToolError("Claude Code kurulamadı. İnternet bağlantını denetleyip UseComputer'ı yeniden aç.\n\(Shell.clip(output, limit: 600))")
         }

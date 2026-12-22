@@ -36,7 +36,7 @@ pub fn run(hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>) -> Res<()> {
             ctx.request_repaint();
         }));
         style(&context.egui_ctx);
-        Ok(Box::new(ChatBox { hub, store, draft: String::new(), selected: 0, panel: None, size: Vec2::ZERO, corner: None, changed: None, placed: false, focus: false }))
+        Ok(Box::new(ChatBox { hub, store, draft: String::new(), selected: 0, settings: false, peek: None, size: Vec2::ZERO, corner: None, changed: None, placed: false, focus: false }))
     })).map_err(|e| e.to_string())
 }
 
@@ -65,12 +65,14 @@ fn style(ctx: &egui::Context) {
     });
 }
 
+/// Which ring the mouse is on. Its card lies over the box and goes when the mouse leaves both.
 #[derive(Clone, Copy, PartialEq)]
-enum Panel { Settings, Context, Limits }
+enum Card { Context, Limits }
+struct Peek { card: Card, ring: egui::Rect, seen: Instant }
 
 struct ChatBox {
     hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>,
-    draft: String, selected: usize, panel: Option<Panel>, focus: bool,
+    draft: String, selected: usize, settings: bool, peek: Option<Peek>, focus: bool,
     size: Vec2,
     /// The top right corner. The box grows from there to the left and downwards.
     corner: Option<egui::Pos2>,
@@ -95,7 +97,8 @@ impl eframe::App for ChatBox {
             frame.show(ui, |ui| { ui.set_width(width - 30.0); self.header(ui, &shown); if !shown.small { self.content(ui, &shown) } })
         });
         if ui.input(|i| i.pointer.primary_pressed()) && area.response.contains_pointer() && !ctx.egui_wants_pointer_input() { ctx.send_viewport_cmd(ViewportCommand::StartDrag) }
-        self.place(&ctx, Vec2::new(width, area.response.rect.height().ceil()));
+        let card = self.peek_card(&ctx, width);
+        self.place(&ctx, Vec2::new(width, area.response.rect.height().max(card).ceil()));
         // Clocks and the 150-second window of an outside session move without any event.
         ctx.request_repaint_after(Duration::from_secs(2));
     }
@@ -144,10 +147,10 @@ impl ChatBox {
                 if icon(ui, if shown.small { Icon::Down } else { Icon::Up }, if shown.small { "Sohbeti aç" } else { "Sohbeti küçült" }) {
                     self.hub.with(|s| s.set_box(if shown.small { BoxSize::Open } else { BoxSize::Small }));
                 }
-                if icon(ui, Icon::Settings, "Ayarlar") { self.toggle(Panel::Settings) }
-                if icon(ui, Icon::Hide, "Sohbeti gizle. UseComputer'ı yeniden açınca geri gelir.") { self.panel = None; self.hub.with(|s| s.set_box(BoxSize::Hidden)) }
+                if icon(ui, Icon::Settings, "Ayarlar") { self.settings = !self.settings; self.hub.with(|s| s.set_box(BoxSize::Open)) }
+                if icon(ui, Icon::Hide, "Sohbeti gizle. UseComputer'ı yeniden açınca geri gelir.") { self.settings = false; self.hub.with(|s| s.set_box(BoxSize::Hidden)) }
                 let context = self.hub.state().context;
-                if let Some(using) = context { if ring(ui, using.share(), using.share() >= 0.8, &format!("Sohbet hafızası: {}", using.text())) { self.toggle(Panel::Context) } }
+                if let Some(using) = context { let place = ring(ui, using.share(), using.share() >= 0.8, &format!("Sohbet hafızası: {}", using.text())); self.look(Card::Context, place) }
                 if shown.working { self.stop_button(ui, shown.small) }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(RichText::new(&shown.status).strong()).truncate().selectable(false)));
             });
@@ -157,18 +160,41 @@ impl ChatBox {
         let label = RichText::new(if small { "■" } else { "Durdur" }).color(Color32::WHITE).strong();
         if ui.add(egui::Button::new(label).fill(STOP).corner_radius(12)).on_hover_text("Durdur. Esc de durdurur.").clicked() { self.hub.stop() }
     }
-    fn toggle(&mut self, panel: Panel) {
-        self.panel = if self.panel == Some(panel) { None } else { Some(panel) };
-        self.hub.with(|s| s.set_box(BoxSize::Open));
+
+    // MARK: Cards of the rings
+
+    fn look(&mut self, card: Card, ring: Option<egui::Rect>) {
+        let Some(ring) = ring else { return };
+        if card == Card::Limits && self.peek.as_ref().is_none_or(|p| p.card != card) { self.hub.order(Order::Limits) }
+        self.peek = Some(Peek { card, ring, seen: Instant::now() });
+    }
+    /// Below the ring in the header, above the ring next to the text field. The window grows only if a card does not fit.
+    /// Returns where the card ends.
+    fn peek_card(&mut self, ctx: &egui::Context, width: f32) -> f32 {
+        let Some((card, ring, seen)) = self.peek.as_ref().map(|p| (p.card, p.ring, p.seen)) else { return 0.0 };
+        // A short wait, so the mouse can cross from the ring to the card.
+        if seen.elapsed() > Duration::from_millis(250) { self.peek = None; return 0.0 }
+        let id = egui::Id::unique(("card", card as u8));
+        let height = ctx.memory(|m| m.area_rect(id)).map_or(120.0, |r| r.height());
+        let top = if card == Card::Context { ring.bottom() + 6.0 } else { (ring.top() - 8.0 - height).max(6.0) };
+        let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos([14.0, top]).show(ctx, |ui| {
+            self::card(RAISED, Color32::from_white_alpha(40)).show(ui, |ui| {
+                ui.set_width(width - 54.0);
+                if card == Card::Context { self.context(ui) } else { self.limits(ui) }
+            });
+        });
+        let inside = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.response.rect.contains(p));
+        if let Some(peek) = self.peek.as_mut().filter(|_| inside) { peek.seen = Instant::now() }
+        ctx.request_repaint_after(Duration::from_millis(100));
+        area.response.rect.bottom() + 6.0
     }
 
     // MARK: Content
 
     fn content(&mut self, ui: &mut Ui, shown: &Shown) {
-        if matches!(self.panel, Some(Panel::Settings | Panel::Context)) { self.panel_card(ui) }
+        if self.settings { card(RAISED, Color32::TRANSPARENT).show(ui, |ui| { ui.set_width(ui.available_width()); self.settings_card(ui) }); }
         if !shown.items.is_empty() { messages(ui, &shown.items) } else if !shown.working { self.examples(ui) }
         for prompt in shown.prompts.iter().filter(|p| !p.options.is_empty()) { self.prompt(ui, prompt) }
-        if self.panel == Some(Panel::Limits) { self.panel_card(ui) }
         let offered = commands::suggestions(&self.draft, &shown.commands);
         if !offered.is_empty() { self.suggestions(ui, &offered) }
         self.input(ui, shown, &offered);
@@ -228,7 +254,8 @@ impl ChatBox {
             if let Some(limits) = limits {
                 let share = limits.five_hours.now();
                 let warns = share.max(limits.week.map_or(0.0, |w| w.now())) >= 0.9;
-                if ring(ui, share, warns, "Claude limiti, 5 saat ve haftalık") { self.toggle(Panel::Limits); self.hub.order(Order::Limits) }
+                let place = ring(ui, share, warns, "Claude limiti, 5 saat ve haftalık");
+                self.look(Card::Limits, place);
             }
         });
     }
@@ -281,21 +308,15 @@ impl ChatBox {
         self.hub.user_sent(&text);
     }
 
-    // MARK: Cards behind the gear and the rings
+    // MARK: What the cards show
 
-    fn panel_card(&mut self, ui: &mut Ui) {
-        card(RAISED, Color32::TRANSPARENT).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            match self.panel { Some(Panel::Settings) => self.settings(ui), Some(Panel::Context) => self.context(ui), _ => self.limits(ui) }
-        });
-    }
     fn context(&mut self, ui: &mut Ui) {
-        let Some(using) = self.hub.state().context else { return };
+        let Some(using) = self.hub.state().context else { self.peek = None; return };
         let full = using.share() >= 0.8;
         ui.horizontal(|ui| { ui.label(RichText::new("Sohbet hafızası").strong()); ui.label(RichText::new(using.text()).color(QUIET)) });
         bar(ui, using.share(), full);
         ui.label(RichText::new(if full { "Dolmak üzere. Yeni iş için yeni sohbet aç." } else { "En çok ekran görüntüleri yer tutar." }).color(QUIET));
-        if ui.button("Yeni sohbet").clicked() { self.panel = None; self.hub.new_chat() }
+        if ui.button("Yeni sohbet").clicked() { self.peek = None; self.hub.new_chat() }
     }
     fn limits(&self, ui: &mut Ui) {
         let Some(limits) = self.hub.state().limits.clone() else { return };
@@ -306,7 +327,7 @@ impl ChatBox {
             if let Some(left) = window.resets_in() { ui.label(RichText::new(format!("Sıfırlanmaya {left} var")).color(QUIET)); }
         }
     }
-    fn settings(&mut self, ui: &mut Ui) {
+    fn settings_card(&mut self, ui: &mut Ui) {
         let policy = { let mut store = lock(&self.store); store.reload(); store.policy.clone() };
         let mut free = policy.asks_nothing();
         if ui.checkbox(&mut free, "Sormadan çalış").on_hover_text("Tüm uygulamalara ve komutlara izin verir").changed() { let result = lock(&self.store).set_asks_nothing(free); self.report(result) }
@@ -323,10 +344,10 @@ impl ChatBox {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Yeni sohbet").clicked() { self.panel = None; self.hub.new_chat() }
+            if ui.button("Yeni sohbet").clicked() { self.settings = false; self.hub.new_chat() }
             if ui.button("Notlar").clicked() { let _ = Notes::new(&policy); self.report(open_folder(&policy.notes_folder.as_deref().map(expand).unwrap_or_else(|| state_dir().join("notes")))) }
             if ui.button("Kurallar ve kayıtlar").clicked() { self.report(open_folder(&state_dir())) }
-            if ui.button("Gizle").on_hover_text("UseComputer'ı yeniden açınca geri gelir").clicked() { self.panel = None; self.hub.with(|s| s.set_box(BoxSize::Hidden)) }
+            if ui.button("Gizle").on_hover_text("UseComputer'ı yeniden açınca geri gelir").clicked() { self.settings = false; self.hub.with(|s| s.set_box(BoxSize::Hidden)) }
             if ui.button("Çık").clicked() { ui.ctx().send_viewport_cmd(ViewportCommand::Close) }
         });
         ui.label(RichText::new(format!("Sürüm {VERSION}")).color(QUIET).size(12.0));
@@ -413,14 +434,16 @@ fn send_button(ui: &mut Ui, ready: bool) -> bool {
     ui.painter().line([(-3.4, -0.8), (0.0, -4.2), (3.4, -0.8)].map(|(x, y)| center + Vec2::new(x, y)).to_vec(), pen);
     response.clicked()
 }
-fn ring(ui: &mut Ui, share: f32, warns: bool, label: &str) -> bool {
+/// Returns its place while the mouse is on it.
+fn ring(ui: &mut Ui, share: f32, warns: bool, label: &str) -> Option<egui::Rect> {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let color = if warns { WAITING } else { TEXT };
     let point = |part: f32| { let angle = part * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2; rect.center() + 8.0 * Vec2::angled(angle) };
     ui.painter().circle_stroke(rect.center(), 8.0, Stroke::new(2.5, Color32::from_white_alpha(40)));
     let steps = (share.clamp(0.03, 1.0) * 40.0).ceil() as usize;
     ui.painter().line((0..=steps).map(|i| point(share.clamp(0.03, 1.0) * i as f32 / steps as f32)).collect(), Stroke::new(2.5, color));
-    response.on_hover_text(label).clicked()
+    (response.contains_pointer() || response.clicked()).then_some(rect)
 }
 fn bar(ui: &mut Ui, share: f32, warns: bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());

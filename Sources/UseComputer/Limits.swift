@@ -76,8 +76,6 @@ struct LimitsDetail: View {
             row("5 saatlik limit", limits.fiveHours, "HH.mm")
             if let week = limits.week { row("Haftalık limit", week, "EEEE HH.mm") }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.06)))
     }
 
     private func row(_ name: String, _ window: Limits.Window, _ format: String) -> some View {

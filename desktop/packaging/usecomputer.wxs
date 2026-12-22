@@ -27,6 +27,8 @@
     <Feature Id="Main" Level="1"><ComponentRef Id="Program" /></Feature>
 
     <WixVariable Id="WixUILicenseRtf" Value="target\license.rtf" />
+    <WixVariable Id="WixUIDialogBmp" Value="packaging\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="packaging\banner.bmp" />
     <UIRef Id="WixUI_Minimal" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="UseComputer'ı aç. Claude Code yoksa o da kurulur." />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />

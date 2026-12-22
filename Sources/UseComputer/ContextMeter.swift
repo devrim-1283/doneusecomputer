@@ -51,7 +51,5 @@ struct ContextDetail: View {
                 Button("Yeni sohbet", action: onNewChat).controlSize(.small)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.06)))
     }
 }

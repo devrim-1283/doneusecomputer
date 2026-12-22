@@ -113,9 +113,9 @@ By default the app asks before it uses an app for the first time and before ever
 - **Password fields.** Typing is refused while one is active.
 - **Broken file.** If the policy cannot be read, everything is denied.
 
-The ring in the chat box shows how full the chat's context is. Click it for the numbers. It turns orange at 80%. It covers the built-in Claude only, because outside sessions do not report theirs.
+The ring in the chat box shows how full the chat's context is. Point at it for the numbers. It turns orange at 80%. It covers the built-in Claude only, because outside sessions do not report theirs.
 
-The ring next to the send button shows how much of your Claude plan's 5-hour limit is used. Click it for the weekly limit and the reset times. It is read every five minutes and costs no quota.
+The ring next to the send button shows how much of your Claude plan's 5-hour limit is used. Point at it for the weekly limit and the reset times. It is read every five minutes and costs no quota.
 
 Claude can shrink or hide the chat box while it works, for example during full-screen video. The box returns when the task ends or Claude has a question. Esc still stops it.
 

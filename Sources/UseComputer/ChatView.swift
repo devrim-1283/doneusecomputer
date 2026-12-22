@@ -10,10 +10,9 @@ struct ChatView: View {
     @ObservedObject var hub: Hub
     @ObservedObject var permissions: Permissions
     @ObservedObject var draft: Draft
+    let cards: HoverCards
     let onSettings: () -> Void
     let onSize: (CGSize) -> Void
-    @State private var showsContext = false
-    @State private var showsLimits = false
     @State private var listHeight: CGFloat = 0
     @State private var selected = 0
     @FocusState private var focused: Bool
@@ -32,15 +31,11 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if showsContext, let use = hub.context {
-            ContextDetail(use: use) { showsContext = false; hub.startNewChat() }
-        }
         if !permissions.complete { PermissionCard(permissions: permissions) }
         if !hub.items.isEmpty { messages } else if !hub.isWorking { examples }
         ForEach(hub.prompts.filter { !$0.options.isEmpty }) { prompt in
             PromptCard(prompt: prompt) { hub.choose(prompt, $0) }
         }
-        if showsLimits, let limits = hub.limits { LimitsDetail(limits: limits) }
         if !suggestions.isEmpty { CommandList(commands: suggestions, selected: selected, choose: complete) }
         HStack(alignment: .bottom, spacing: 6) {
             input
@@ -91,23 +86,22 @@ struct ChatView: View {
     }
 
     private func contextButton(_ use: ContextUse) -> some View {
-        Button {
-            showsContext = hub.collapsed || !showsContext
-            hub.collapsed = false
-        } label: { GaugeRing(share: use.share ?? 0, warns: use.isNearlyFull) }
-            .buttonStyle(.plain).help("Sohbet hafızası: \(use.long)")
+        Button { cards.open(.context) } label: { GaugeRing(share: use.share ?? 0, warns: use.isNearlyFull) }
+            .buttonStyle(.plain).background(ringArea(.context))
             .accessibilityLabel("Sohbet hafızası \(use.long)")
     }
 
     private func limitsButton(_ limits: Limits) -> some View {
         let share = limits.fiveHours.now()
         let warns = max(share, limits.week?.now() ?? 0) >= LimitsDetail.warnsAt
-        return Button {
-            showsLimits.toggle()
-            hub.refreshLimits()
-        } label: { GaugeRing(share: share, warns: warns, size: 18) }
-            .buttonStyle(.plain).padding(.bottom, 3).help("Claude limiti, 5 saat ve haftalık")
+        return Button { cards.open(.limits) } label: { GaugeRing(share: share, warns: warns, size: 18) }
+            .buttonStyle(.plain).background(ringArea(.limits)).padding(.bottom, 3)
             .accessibilityLabel("Claude limiti, 5 saatin yüzde \(Int(share * 100)) kadarı kullanıldı")
+    }
+
+    /// Opens the card of a ring while the mouse is on it.
+    private func ringArea(_ kind: HoverCards.Kind) -> some View {
+        HoverArea(onAppear: { cards.register($0, for: kind) }) { $0 ? cards.open(kind) : cards.leave() }
     }
 
     private func icon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -314,10 +308,11 @@ private struct PermissionCard: View {
     }
 }
 
-private struct Surface: ViewModifier {
+struct Surface: ViewModifier {
+    var material = Material.regularMaterial
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        content.background(shape.fill(.regularMaterial)).clipShape(shape)
+        content.background(shape.fill(material)).clipShape(shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(0.12)))
     }
 }

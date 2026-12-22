@@ -15,34 +15,75 @@ private final class ChatHost<Content: View>: NSHostingView<Content> {
 @MainActor final class Overlay: OverlayControl {
     private let panel: NSPanel
     private let hub: Hub
-    private var boxWatch: AnyCancellable?
+    private let cards = HoverCards()
+    private let cardPanel = Overlay.floatingPanel(NSPanel.self, width: 312)
+    private var watches: Set<AnyCancellable> = []
     private let draft = Draft()
     private lazy var ring = Ring()
     private let margin: CGFloat = 12
 
     init(hub: Hub, permissions: Permissions, onSettings: @escaping () -> Void) {
         self.hub = hub
-        panel = ChatPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 160),
-                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = Self.floatingPanel(ChatPanel.self, width: 340)
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
+        panel.title = "UseComputer"
+        let view = ChatView(hub: hub, permissions: permissions, draft: draft, cards: cards, onSettings: onSettings) { [weak self] in self?.resize($0) }
+        let host = ChatHost(rootView: view)
+        host.sizingOptions = []
+        panel.contentView = host
+        place()
+        hub.$box.map { $0 == .hidden }.removeDuplicates().sink { [panel, cards] hidden in
+            if hidden { cards.close() }
+            hidden ? panel.orderOut(nil) : panel.orderFrontRegardless()
+        }.store(in: &watches)
+        prepareCards()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.place() }
+        }
+    }
+
+    private static func floatingPanel<Panel: NSPanel>(_ kind: Panel.Type, width: CGFloat) -> Panel {
+        let panel = kind.init(contentRect: NSRect(x: 0, y: 0, width: width, height: 160),
+                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.isMovableByWindowBackground = true
-        panel.title = "UseComputer"
-        let view = ChatView(hub: hub, permissions: permissions, draft: draft, onSettings: onSettings) { [weak self] in self?.resize($0) }
-        let host = ChatHost(rootView: view)
-        host.sizingOptions = []
-        panel.contentView = host
-        place()
-        boxWatch = hub.$box.map { $0 == .hidden }.removeDuplicates().sink { [panel] hidden in
-            hidden ? panel.orderOut(nil) : panel.orderFrontRegardless()
-        }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.place() }
+        return panel
+    }
+
+    // MARK: Cards of the rings
+
+    private func prepareCards() {
+        cardPanel.becomesKeyOnlyIfNeeded = true
+        cards.$shown.removeDuplicates().sink { [weak self] kind in
+            // The new value arrives only after this call.
+            DispatchQueue.main.async { self?.showCard(kind) }
+        }.store(in: &watches)
+    }
+
+    private func showCard(_ kind: HoverCards.Kind?) {
+        guard let kind, kind == cards.shown else { return cardPanel.orderOut(nil) }
+        if kind == .limits { hub.refreshLimits() }
+        // A window that is away does not lay out its content, so each card starts with a fresh view.
+        let host = ChatHost(rootView: HoverCardView(hub: hub, cards: cards) { [weak self] in self?.placeCard($0) })
+        cardPanel.contentView = host
+        placeCard(host.fittingSize)
+    }
+
+    /// Below the ring in the header, above the ring next to the text field, and never outside the screen.
+    private func placeCard(_ size: CGSize) {
+        DispatchQueue.main.async { [self] in
+            guard let kind = cards.shown, let ring = cards.place(of: kind), size.height > 30 else { return }
+            let box = panel.frame, area = (panel.screen ?? NSScreen.screens.first)?.visibleFrame ?? box
+            let wanted = kind == .context ? ring.minY - 6 - size.height : ring.maxY + 6
+            let x = max(area.minX, box.maxX - 14 - size.width), y = min(max(area.minY, wanted), area.maxY - size.height)
+            cardPanel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+            cardPanel.invalidateShadow()
+            cardPanel.orderFrontRegardless()
         }
     }
 
@@ -74,7 +115,10 @@ private final class ChatHost<Content: View>: NSHostingView<Content> {
     // MARK: OverlayControl
 
     var hasKeyboard: Bool { panel.isKeyWindow }
-    func passThrough(_ on: Bool) { panel.ignoresMouseEvents = on }
+    func passThrough(_ on: Bool) {
+        panel.ignoresMouseEvents = on
+        cardPanel.ignoresMouseEvents = on
+    }
     func mark(_ point: CGPoint) { ring.show(at: point) }
 
     /// Waits while the user is writing here, then hands the keyboard back to the front app.
