@@ -22,4 +22,4 @@ UseComputer can see the screen and control the mouse, the keyboard and the termi
 
 ## Report a problem
 
-Please use [a private security advisory](https://github.com/devrim-1283/usecomputer/security/advisories/new), not a public issue.
+Please use [a private security advisory](https://github.com/devrim-1283/doneusecomputer/security/advisories/new), not a public issue.

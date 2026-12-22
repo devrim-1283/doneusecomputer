@@ -4,7 +4,7 @@ version = "0.3.0"
 edition = "2024"
 license = "MIT"
 description = "Lets Claude use your Linux or Windows desktop: screen, mouse, keyboard and a chat box, as an MCP server"
-repository = "https://github.com/devrim-1283/usecomputer"
+repository = "https://github.com/devrim-1283/doneusecomputer"
 publish = false
 
 [dependencies]

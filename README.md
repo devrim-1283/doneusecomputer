@@ -19,7 +19,7 @@ The chat box itself is in Turkish for now. You can write to Claude in any langua
 
 ## Install
 
-Download the installer for your system from the [releases](https://github.com/devrim-1283/usecomputer/releases):
+Download the installer for your system from the [releases](https://github.com/devrim-1283/doneusecomputer/releases):
 
 | System | Installer |
 |---|---|
@@ -36,7 +36,7 @@ Packages without administrator rights, silent installation and the differences o
 To build it yourself you need Xcode and a code signing identity (a free Apple Development one is enough). This installs into `~/Applications`:
 
 ```bash
-git clone https://github.com/devrim-1283/usecomputer.git && cd usecomputer && ./scripts/build-app.sh
+git clone https://github.com/devrim-1283/doneusecomputer.git && cd doneusecomputer && ./scripts/build-app.sh
 ```
 
 The chat box asks for two permissions, and only you can turn them on:

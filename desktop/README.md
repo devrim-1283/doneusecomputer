@@ -4,7 +4,7 @@ The same chat box and the same 20 tools as the [Mac app](../README.md), in one R
 
 ## Install
 
-Take one of these from the [releases](https://github.com/devrim-1283/usecomputer/releases). The `.msi` and `.deb` install for all users and need an administrator. The other packages install for you alone.
+Take one of these from the [releases](https://github.com/devrim-1283/doneusecomputer/releases). The `.msi` and `.deb` install for all users and need an administrator. The other packages install for you alone.
 
 | System | Installer | Without administrator rights |
 |---|---|---|

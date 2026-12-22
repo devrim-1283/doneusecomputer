@@ -7,7 +7,7 @@
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="usecomputer.exe" SourceFile="..\assets\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="usecomputer.exe" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/devrim-1283/usecomputer" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/devrim-1283/doneusecomputer" />
 
     <!-- A running copy would keep the old file until the next restart. -->
     <util:CloseApplication Id="CloseRunning" Target="usecomputer.exe" CloseMessage="yes" RebootPrompt="no" TerminateProcess="0" />

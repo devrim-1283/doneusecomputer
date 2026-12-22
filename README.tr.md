@@ -6,7 +6,7 @@ Claude'un bilgisayarı senin gibi kullanmasını sağlar. macOS, Linux ve Window
 
 ## Kurulum
 
-Sistemine uygun kurucuyu [sürümler](https://github.com/devrim-1283/usecomputer/releases) sayfasından indir:
+Sistemine uygun kurucuyu [sürümler](https://github.com/devrim-1283/doneusecomputer/releases) sayfasından indir:
 
 | Sistem | Kurucu |
 |---|---|

@@ -19,7 +19,7 @@ Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: libc6 (>= 2.35), libgcc-s1, libegl1, libgl1, libxkbcommon-x11-0, libxcursor1, libxi6, libx11-xcb1, at-spi2-core, xdg-utils, bash, curl, ca-certificates
 Section: utils
 Priority: optional
-Homepage: https://github.com/devrim-1283/usecomputer
+Homepage: https://github.com/devrim-1283/doneusecomputer
 Description: Lets Claude use this computer
  Screen, mouse, keyboard and a chat box for Claude, as an MCP server.
  Needs an X11 session. Installs Claude Code at the first start if it is missing.
