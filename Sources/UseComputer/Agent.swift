@@ -161,6 +161,10 @@ import Foundation
 
     private func launch() throws {
         store.reload()
+        if profile == .screen, store.policy.startsFull {
+            profile = .full
+            earlier = ""
+        }
         let process = Process(), stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         let path = try claude(), model = store.policy.agentModel
         let server = Self.server(executable: Bundle.main.executablePath ?? CommandLine.arguments[0], token: token, home: Paths.home.path)

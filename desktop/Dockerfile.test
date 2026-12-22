@@ -1,0 +1,8 @@
+# A small Linux desktop without a monitor, to build the app and use it on real programs.
+FROM rust:1-bookworm
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+    xvfb openbox picom xdotool xterm mousepad gnome-calculator dbus-x11 at-spi2-core libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 \
+    libxcursor1 libxi6 x11-xserver-utils x11-utils imagemagick python3 fonts-dejavu locales > /dev/null \
+    && echo "tr_TR.UTF-8 UTF-8" > /etc/locale.gen && locale-gen > /dev/null
+ENV LANG=tr_TR.UTF-8 CARGO_TARGET_DIR=/target
+WORKDIR /work

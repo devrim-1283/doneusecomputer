@@ -340,6 +340,12 @@ import Testing
             #expect(Agent.rule(for: bash.merging(extra) { $1 }, open, allowed: ["Bash"]) == .ask)
         }
     }
+    @Test func fullAccessNeedsSkillsAndCommands() throws {
+        #expect(try Policy.merge([["fullAccess": true]]).startsFull && !Policy().startsFull)
+        for layer in [["shell": "deny"], ["skills": false]] as [[String: Any]] {
+            #expect(try !Policy.merge([["fullAccess": true], layer]).startsFull)
+        }
+    }
     @Test func closedByPolicy() throws {
         let skill = SlashCommand(name: "a", about: "", kind: .skill)
         #expect(Agent.obstacle(skill, Policy(), chatting: false) == nil)

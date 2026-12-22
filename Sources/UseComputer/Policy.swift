@@ -11,6 +11,9 @@ struct Policy: Codable, Equatable {
     var permissionDialogs: Rule = .ask
     /// Skills run in a normal Claude Code session. Off means the chat box only uses apps.
     var skills = true
+    /// Every chat in the box starts as a normal Claude Code session, with the user's MCP servers, skills and files.
+    var fullAccess = false
+    var startsFull: Bool { fullAccess && skills && shell != .deny }
     var auditTypedText = false
     var auditRetentionDays = 90
     var maxScreenshotEdge = 1440
@@ -122,6 +125,8 @@ struct Policy: Codable, Equatable {
     func setPermissionDialogs(_ on: Bool) throws {
         try edit { $0["permissionDialogs"] = (on ? Rule.allow : .ask).rawValue }
     }
+
+    func setFullAccess(_ on: Bool) throws { try edit { $0["fullAccess"] = on } }
 
     func setModel(_ name: String) throws { try edit { $0["agentModel"] = name } }
 

@@ -15,7 +15,7 @@ UseComputer can see the screen and control the mouse, the keyboard and the termi
 - **Prompt injection.** A web page or a message can contain text that tries to give Claude orders. Claude is told to ignore it, but no model does so every time. Keep `ask` on when it works with content from strangers.
 - **Other programs of the same user.** They can connect to the socket and act within the policy. With "work without asking" on, that means everything except the closed apps.
 - **Permission dialogs.** With `"permissionDialogs": "allow"`, Claude can give apps access to your files, camera or microphone. Only the instructions limit it to what the task needs.
-- **Skills.** A skill started with `/name` has the full power of Claude Code: files, commands and connectors, under your own Claude Code permission rules. Set `skills` to `false` where the chat box should only use apps.
+- **Skills.** A skill started with `/name` has the full power of Claude Code: files, commands and connectors, under your own Claude Code permission rules. With `fullAccess` on, every chat in the box has this power. Set `skills` to `false` where the chat box should only use apps.
 - **Notes.** Claude can read everything in `notesVault`. Do not keep passwords there.
 - **Terminal apps.** If you allow one, commands typed there are not asked about, even with `"shell": "ask"`.
 

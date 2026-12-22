@@ -1,0 +1,77 @@
+# Builds and tests the Linux and Windows app on real machines. A tag such as v0.2.0 also puts the packages into a release.
+name: desktop
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
+          - { os: windows-2022, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run: { shell: bash, working-directory: desktop }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: ${{ matrix.name }}-${{ hashFiles('desktop/Cargo.lock') }}
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Use real programs on a virtual desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox picom xterm mousepad gnome-calculator dbus-x11 at-spi2-core libgl1-mesa-dri libegl1 libxkbcommon-x11-0 x11-xserver-utils x11-utils xdotool imagemagick fonts-dejavu
+          mkdir -p shots && SHOTS=$PWD/shots timeout 200 tests/desktop.sh bash -c 'python3 tests/e2e.py target/release/usecomputer && python3 tests/box.py target/release/usecomputer'
+      - name: Use real programs on the Windows desktop
+        if: runner.os == 'Windows'
+        run: mkdir -p shots && SHOTS=$PWD/shots python tests/e2e.py target/release/usecomputer.exe
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.name }}", path: desktop/shots, retention-days: 5 }
+      - name: Package
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); P=usecomputer-$V-${{ matrix.name }}; mkdir -p out/$P
+          cp ../LICENSE README.md out/$P/
+          if [ "$RUNNER_OS" = Windows ]; then cp target/release/usecomputer.exe install.ps1 out/$P/; (cd out && 7z a -bso0 $P.zip $P)
+          else cp target/release/usecomputer install.sh out/$P/; tar -C out -czf out/$P.tar.gz $P; fi
+      - name: Install the package like a user
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -ExecutionPolicy Bypass -File out/usecomputer-*/install.ps1 && "$LOCALAPPDATA/Programs/UseComputer/usecomputer.exe" --version | grep usecomputer
+          else out/usecomputer-*-*/install.sh && ~/.local/bin/usecomputer --version; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "package-${{ matrix.name }}", path: "desktop/out/usecomputer-*.*z*", if-no-files-found: error, retention-days: 5 }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "package-*", path: packages, merge-multiple: true }
+      - name: Attach the packages with their checksums
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TAG: "${{ github.ref_name }}" }
+        run: |
+          cd packages && sha256sum * > checksums-linux-windows.txt
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes "Packages are being added."
+          gh release upload "$TAG" --clobber *

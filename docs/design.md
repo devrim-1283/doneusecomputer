@@ -22,6 +22,8 @@ built-in claude -p ──── UseComputer mcp ──┘                  permi
 - Our own events carry a signature. Only a physical Esc stops the agent.
 - A chat message goes to a waiting question first, then to the session that is active, else to the built-in agent. An outside session is active for 150 seconds after its last call, until it reports `done`, or until it disconnects.
 - The built-in agent has two profiles. `screen` has only our tools and starts in about a second. A skill needs files, connectors and hooks, so it runs in `full`: a normal Claude Code session started through the login shell. Only text the user writes in the box can start one. Claude Code sends its permission requests to us (`--permission-prompt-tool stdio`).
+- `fullAccess` makes `full` the profile of every chat.
+- **Linux and Windows are one Rust program** in `desktop/`, next to the Swift app. Screen, input and windows have no common ground with macOS, so only the rules, the tools and the wording are shared, and both sides test them. Everything that depends on the system is in `desktop/src/platform/`.
 - The command list comes from Claude Code itself (`initialize`), in a short session with hooks off.
 - Shortcuts are resolved through the active keyboard layout, so `cmd+z` works on Turkish Q. Text is typed as Unicode.
 - The policy is enforced in the app, never by the prompt. The one exception is which permission dialogs deserve Allow: that is a judgement, so it is in the instructions. `Policy.sealed` cannot be opened by any file.

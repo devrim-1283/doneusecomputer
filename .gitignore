@@ -15,3 +15,8 @@ audit/
 
 # Pictures from manual test runs
 shot-*.jpg
+
+# Linux and Windows build
+desktop/target/
+desktop/out/
+desktop/shots/

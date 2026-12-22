@@ -72,6 +72,7 @@ struct ChatView: View {
                 stopButton
             }
             if let use = hub.context { contextButton(use) }
+            icon("eye.slash", "Sohbeti gizle. Menü çubuğundan geri gelir.") { hub.setBox(.hidden) }
             icon("gearshape", "Ayarlar", action: onSettings)
             icon(hub.collapsed ? "chevron.down" : "chevron.up", hub.collapsed ? "Sohbeti aç" : "Sohbeti küçült") { hub.collapsed.toggle() }
         }
@@ -167,12 +168,12 @@ struct ChatView: View {
                 }
                 .padding(.vertical, 7)
             Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 26, height: 26).background(Circle().fill(draft.isEmpty ? Color.secondary.opacity(0.4) : Tint.working))
+                Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 21, height: 21).background(Circle().fill(draft.isEmpty ? Color.secondary.opacity(0.4) : Tint.working))
             }
-            .buttonStyle(.plain).disabled(draft.isEmpty).padding(.bottom, 2).accessibilityLabel("Gönder")
+            .buttonStyle(.plain).disabled(draft.isEmpty).padding(.bottom, 5).accessibilityLabel("Gönder")
         }
-        .padding(.leading, 12).padding(.trailing, 4)
+        .padding(.leading, 12).padding(.trailing, 6)
         .background(RoundedRectangle(cornerRadius: 16).fill(.background.opacity(0.65)))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(inputBorder))
     }

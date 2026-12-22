@@ -1,16 +1,17 @@
 # usecomputer
 
-**Lets Claude use your Mac the way you do: it looks at the screen, clicks, types, and talks to you in a small chat box that stays on top.**
+**Lets Claude use your computer the way you do: it looks at the screen, clicks, types, and talks to you in a small chat box that stays on top.**
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey.svg)
-![Swift, no dependencies](https://img.shields.io/badge/Swift-no%20dependencies-orange.svg)
+![Linux X11](https://img.shields.io/badge/Linux-X11-lightgrey.svg)
+![Windows 10+](https://img.shields.io/badge/Windows-10%2B-lightgrey.svg)
 
 [Türkçe](README.tr.md)
 
 <img src="docs/chat-box.png" width="340" alt="The chat box while Claude works, with the stop button, the settings gear and the plan limit ring.">
 
-An MCP server and a native Mac app in one binary. It controls any app through screenshots, mouse and keyboard, so the app needs no API and no CLI. It also runs terminal commands.
+An MCP server and a native app in one binary, for macOS (Swift), Linux and Windows (Rust). It controls any app through screenshots, mouse and keyboard, so the app needs no API and no CLI. It also runs terminal commands.
 
 Write `Open WhatsApp and tell Ayşe "On my way"` in the chat box. Claude opens the app, finds the chat, checks the name in the header, types and sends. If there are two Ayşes, it asks you which one.
 
@@ -18,7 +19,9 @@ The chat box itself is in Turkish for now. You can write to Claude in any langua
 
 ## Install
 
-You need macOS 14 or later, Xcode, a code signing identity (a free Apple Development one is enough) and [Claude Code](https://claude.com/claude-code).
+**Linux and Windows:** see [desktop/README.md](desktop/README.md). The rest of this page describes the Mac app; the tools, the rules and the chat box are the same.
+
+**Mac:** you need macOS 14 or later, Xcode, a code signing identity (a free Apple Development one is enough) and [Claude Code](https://claude.com/claude-code).
 
 ```bash
 git clone https://github.com/devrim-1283/usecomputer.git && cd usecomputer && ./scripts/build-app.sh
@@ -37,7 +40,7 @@ There is no API key and no `.env` file. The chat box uses the Claude Code login 
 
 ## Two ways to use it
 
-**From the chat box.** It starts Claude Code in the background with only these tools. No other app has to be open.
+**From the chat box.** It starts Claude Code in the background with only these tools. No other app has to be open. Turn on "Her şeye eriş" in the settings menu if this Claude should also use your MCP servers, skills and files. It then starts a little slower and uses more of your plan, because every connector takes part of the context.
 
 **With a slash command.** Write `/` in the chat box to see the list, then use the arrow keys and Tab.
 
@@ -81,6 +84,7 @@ By default the app asks before it uses an app for the first time and before ever
 | `apps` | a rule per bundle id | none |
 | `shell` | `allow`, `ask` or `deny` | `ask` |
 | `skills` | `false` turns skills off. They are also off when `shell` is `deny` | `true` |
+| `fullAccess` | `true` starts every chat with your MCP servers, skills and files | `false` |
 | `permissionDialogs` | `allow`, `ask` or `deny` for clicking macOS "X wants to access Y" dialogs | `ask` |
 | `auditTypedText` | keep typed text in the audit log | `false` |
 | `auditRetentionDays` | days to keep the audit log | `90` |
@@ -104,6 +108,8 @@ The ring next to the send button shows how much of your Claude plan's 5-hour lim
 
 Claude can shrink or hide the chat box while it works, for example during full-screen video. The box returns when the task ends or Claude has a question. Esc still stops it.
 
+The crossed-out eye hides the box at once. It comes back from the menu bar, or when you open UseComputer again.
+
 The settings menu opens from the gear in the chat box and from the menu bar.
 
 ## Notes
@@ -113,9 +119,8 @@ Claude saves what it learns about your apps as short Markdown files, and looks t
 ## Privacy
 
 - Notes that Claude reads are sent to the model you use.
-
 - UseComputer never writes screenshots to disk. They go from memory to the model you use.
-- The chat box keeps no session history, except for skills: those sessions are saved like any other Claude Code session. An outside Claude Code session does store the pictures it receives, in its own history.
+- The chat box keeps no session history, except for skills and full access: those sessions are saved like any other Claude Code session. An outside Claude Code session does store the pictures it receives, in its own history.
 - Every tool call adds one line to `~/Library/Application Support/UseComputer/audit/`. Commands are logged in full, typed text only by its length.
 
 ## Limits
@@ -127,6 +132,8 @@ Claude saves what it learns about your apps as short Markdown files, and looks t
 - The app is not notarized, so build it on the Mac that runs it.
 
 ## Development
+
+The Linux and Windows app is in [desktop](desktop/README.md). For the Mac app:
 
 ```bash
 swift test

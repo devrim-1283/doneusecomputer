@@ -2,11 +2,11 @@
 
 [English](README.md)
 
-Claude'un Mac'i senin gibi kullanmasını sağlar. Ekran görüntüsüne bakar, fareyle tıklar, klavyeyle yazar, uygulama açıp kapatır, terminal komutu çalıştırır. Sağ üstte her zaman üstte duran bir sohbet kutusu var. İşi oradan verirsin, Claude da sorusunu orada sorar.
+Claude'un bilgisayarı senin gibi kullanmasını sağlar. macOS, Linux ve Windows'ta çalışır. Ekran görüntüsüne bakar, fareyle tıklar, klavyeyle yazar, uygulama açıp kapatır, terminal komutu çalıştırır. Sağ üstte her zaman üstte duran bir sohbet kutusu var. İşi oradan verirsin, Claude da sorusunu orada sorar.
 
 ## Kurulum
 
-macOS 14 ya da üstü, Xcode ve bir Apple imza kimliği gerekir.
+Linux ve Windows paketleri [sürümler](https://github.com/devrim-1283/usecomputer/releases) sayfasında, kurulumu ve farkları [desktop/README.md](desktop/README.md) anlatıyor. Aşağısı Mac için. macOS 14 ya da üstü, Xcode ve bir Apple imza kimliği gerekir.
 
 ```bash
 ./scripts/build-app.sh
@@ -25,6 +25,8 @@ Uygulamayı açınca kutu iki izin ister: Erişilebilirlik (tıklamak ve yazmak 
 Kutuya yaz: `WhatsApp'ı aç, Ayşe'ye "Yoldayım" yaz`. Kutu bu iş için arka planda Claude Code'u çalıştırır ve senin Claude hesabını kullanır.
 
 Kutuya `/` yazınca komut listesi açılır, ok tuşları ve Tab ile seçilir. `/new` ve `/clear` yeni sohbet başlatır, `/compact` uzayan sohbeti özetler. Claude Code'daki bütün skill'lerin de listededir, örneğin `/gunaydin`. Skill çalışınca sohbet, senin ayarların, hook'ların ve bağlantılarınla normal bir Claude Code oturumuna geçer ve `/new` yazana kadar orada kalır. Komutlar, skill'ler ve hook'lar mavi görünür. Yalnız "günaydın" yazarsan kutu skill'i önerir, kendiliğinden çalıştırmaz.
+
+Ayarlardaki "Her şeye eriş" açıkken kutudaki Claude her sohbette MCP'lerini, skill'lerini ve dosyalarını da kullanır. Bu durumda sohbet biraz geç başlar ve limitinden daha çok harcar. Üstü çizili göz düğmesi kutuyu hemen gizler, menü çubuğundan ya da UseComputer'ı yeniden açınca geri gelir.
 
 Claude Code'dan da aynı işi isteyebilirsin. O oturum Mac'i kullanırken kutuya yazdıkların ona gider. Oturum bitmişse mesajı kutunun kendi Claude'u alır.
 
@@ -50,6 +52,7 @@ Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında dur
 | `apps` | bundle id başına kural | boş |
 | `shell` | `allow`, `ask`, `deny` | `ask` |
 | `skills` | `false` skill'leri kapatır, `shell` `deny` ise de kapalıdır | `true` |
+| `fullAccess` | `true` her sohbeti MCP, skill ve dosya erişimiyle başlatır | `false` |
 | `permissionDialogs` | `allow`, `ask`, `deny` | `ask` |
 | `auditTypedText` | yazılan metin kayda girsin mi | `false` |
 | `auditRetentionDays` | denetim kaydının saklanacağı gün | `90` |
@@ -71,7 +74,7 @@ Claude uygulamalar hakkında öğrendiklerini kısa Markdown dosyaları olarak s
 
 ## Gizlilik ve disk
 
-Ekran görüntüsü diske yazılmaz, bellekten Claude'a gider. Kutunun kendi Claude oturumu da geçmiş dosyası bırakmaz. Skill oturumları bunun dışında, onlar her Claude Code oturumu gibi kaydedilir. Dışarıdan bağlanan bir Claude Code oturumu ise görüntüleri kendi geçmişine (`~/.claude/projects`) kaydeder. Görüntü başına yer 70-260 KB'dır.
+Ekran görüntüsü diske yazılmaz, bellekten Claude'a gider. Kutunun kendi Claude oturumu da geçmiş dosyası bırakmaz. Skill ve "Her şeye eriş" oturumları bunun dışında, onlar her Claude Code oturumu gibi kaydedilir. Dışarıdan bağlanan bir Claude Code oturumu ise görüntüleri kendi geçmişine (`~/.claude/projects`) kaydeder. Görüntü başına yer 70-260 KB'dır.
 
 Her araç çağrısı `~/Library/Application Support/UseComputer/audit/` altında günlük dosyaya tek satır olarak düşer. Komutlar açık yazılır, yazılan metnin yalnız uzunluğu görünür.
 

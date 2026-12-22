@@ -133,6 +133,7 @@ import ServiceManagement
         menu.addItem(.separator())
         store.reload()
         add(menu, "Sormadan çalış", #selector(toggleAsking)).state = store.asksNothing ? .on : .off
+        add(menu, "Her şeye eriş (MCP, skill, dosya)", #selector(toggleFullAccess)).state = store.policy.fullAccess ? .on : .off
         add(menu, "İzin pencerelerine bas", #selector(togglePermissionDialogs)).state = store.policy.permissionDialogs == .allow ? .on : .off
         addModels(menu)
         menu.addItem(.separator())
@@ -186,6 +187,12 @@ import ServiceManagement
         do { try store.setAsksNothing(!store.asksNothing) } catch {
             hub.post(.note, "Ayar değişmedi: \(error.localizedDescription)")
         }
+    }
+    @objc private func toggleFullAccess() {
+        do { try store.setFullAccess(!store.policy.fullAccess) } catch {
+            return hub.post(.note, "Ayar değişmedi: \(error.localizedDescription)")
+        }
+        hub.post(.note, "Bu ayar yeni sohbette başlar.")
     }
     @objc private func openPolicy() {
         if !FileManager.default.fileExists(atPath: Paths.policy.path) {
