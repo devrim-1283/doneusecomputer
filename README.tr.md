@@ -58,7 +58,7 @@ Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında dur
 
 Şirket yöneticisi aynı dosyayı `/Library/Application Support/UseComputer/policy.json` yoluna koyarsa oradaki değerler kullanıcınınkini ezer. Dosya bozuksa her şey kapanır.
 
-Şu uygulamalar hiçbir ayarla açılmaz ve ekran görüntüsünde de çıkmaz: parola yöneticileri, macOS'un parola pencereleri, Claude masaüstü uygulaması. Claude Code'un onay penceresini Claude'un kendisi onaylayamasın diye sonuncusu da listede. Parola alanı açıkken yazma da reddedilir.
+Claude parola yöneticilerini ve macOS'un parola pencerelerini hiçbir ayarla kullanamaz, bunlar ekran görüntüsünde de çıkmaz. Claude masaüstü uygulamasını açabilir, görüp okuyabilir, kapatabilir. Orada tıklayamaz ve yazamaz, yoksa kendi onay penceresini kendisi onaylayabilirdi. Parola alanı açıkken yazma da reddedilir.
 
 ## Notlar
 

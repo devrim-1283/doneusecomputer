@@ -82,7 +82,7 @@ By default the app asks before it uses an app for the first time and before ever
 - **Company rules.** An administrator can put the same file at `/Library/Application Support/UseComputer/policy.json`. Its values win over the user's.
 - **Work without asking.** "Sormadan çalış" in the settings menu allows every app and command.
 - **Permission dialogs.** "İzin pencerelerine bas" lets Claude click Allow when the task needs that access. This includes dialogs about UseComputer itself.
-- **Always closed.** Password managers, macOS password windows, and the Claude desktop app cannot be opened by any setting, and their windows are left out of screenshots. Otherwise Claude could approve its own requests.
+- **Always closed.** No setting lets Claude use password managers or macOS password windows, and they are left out of screenshots. Claude may open, see, read and quit the Claude desktop app, but it cannot click or type there. Otherwise it could approve its own requests.
 - **Password fields.** Typing is refused while one is active.
 - **Broken file.** If the policy cannot be read, everything is denied.
 

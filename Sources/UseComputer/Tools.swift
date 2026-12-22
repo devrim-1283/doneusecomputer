@@ -138,14 +138,14 @@ struct Tool {
         guard !Screen.isLocked else { throw ToolError("The Mac is locked. The user must unlock it.") }
     }
 
-    func authorize(_ app: NSRunningApplication?) async throws {
+    func authorize(_ app: NSRunningApplication?, viewing: Bool = false) async throws {
         guard let app else { throw ToolError("No app is in front.") }
         try await authorize(id: app.bundleIdentifier ?? app.localizedName ?? "pid \(app.processIdentifier)",
-                            name: app.localizedName ?? "?")
+                            name: app.localizedName ?? "?", viewing: viewing)
     }
 
-    func authorize(id: String, name: String) async throws {
-        switch store.appRule(id) {
+    func authorize(id: String, name: String, viewing: Bool = false) async throws {
+        switch store.appRule(id, viewing: viewing) {
         case .allow: return
         case .deny: throw ToolError("\(name) is blocked by policy. \(store.problem ?? "The user has to do this step.")")
         case .ask: break
@@ -165,6 +165,7 @@ struct Tool {
         if Policy.consent.contains(id) {
             return ("macOS izin penceresine basılsın mı?", "Claude ekrandaki izin penceresini senin yerine yanıtlayacak.")
         }
+        if Policy.viewOnly.contains(id) { return ("\(name) açılsın mı?", "Açıp okuyabilir, kapatabilir. İçinde tıklayıp yazamaz.") }
         return ("\(name) kullanılsın mı?", Policy.terminals.contains(id)
             ? "Bu bir terminal. İzin verirsen buraya yazılan komutlar ayrıca sorulmaz." : "Uygulamada tıklayıp yazabilecek.")
     }

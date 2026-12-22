@@ -5,7 +5,7 @@ UseComputer can see the screen and control the mouse, the keyboard and the termi
 ## What protects you
 
 - The app enforces the policy. The model cannot change or skip it.
-- Password managers, macOS password windows and the Claude desktop app are closed in the code.
+- Password managers, macOS password windows and the Claude desktop app are closed in the code. The Claude app can be opened, seen, read and quit, but not clicked or typed in.
 - A physical Esc stops everything.
 - Only processes of the same macOS user can connect to the socket.
 - Every call is in the audit log.

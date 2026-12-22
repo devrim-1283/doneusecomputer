@@ -60,7 +60,7 @@ extension Tools {
         let name = args.optionalText("app")
         let app = name.map { Apps.running($0) } ?? NSWorkspace.shared.frontmostApplication
         guard let app else { throw ToolError("\(name ?? "The app") is not running.") }
-        try await authorize(app)
+        try await authorize(app, viewing: true)
         let pid = app.processIdentifier, query = args.optionalText("query")
         let limit = args.integer("limit", default: 120, in: 1...500)
         let elements = await Task.detached { Accessibility.read(pid: pid, query: query, limit: limit) }.value
@@ -173,7 +173,7 @@ extension Tools {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         return apps.map { app in
             let id = app.bundleIdentifier ?? ""
-            let titles = store.appRule(id) == .deny ? [] : windows[app.processIdentifier, default: []].map { "\n  window: \($0.title)" }
+            let titles = store.appRule(id, viewing: true) == .deny ? [] : windows[app.processIdentifier, default: []].map { "\n  window: \($0.title)" }
             return "\(app.localizedName ?? "?") (\(id))\(app.processIdentifier == front ? " [front]" : "")\(titles.joined())"
         }.joined(separator: "\n")
     }
@@ -181,20 +181,25 @@ extension Tools {
     private func openApp(_ args: Args) async throws -> [ToolContent] {
         let url = try Apps.find(args.text("name"))
         let name = FileManager.default.displayName(atPath: url.path)
-        try await authorize(id: Bundle(url: url)?.bundleIdentifier ?? url.path, name: name)
+        let id = Bundle(url: url)?.bundleIdentifier ?? url.path
+        let viewOnly = Policy.viewOnly.contains(id)
+        // A link could start work inside the app, so only a plain open is allowed.
+        if viewOnly && args.optionalText("target") != nil { throw ToolError("\(name) can only be opened without a target.") }
+        try await authorize(id: id, name: name, viewing: true)
         let target = args.optionalText("target").map { path -> URL in
             if let link = URL(string: path), link.scheme != nil { return link }
             return URL(fileURLWithPath: NSString(string: path).expandingTildeInPath)
         }
         let app = try await Apps.open(url, document: target)
         look()
-        return try await result(app.isActive ? "\(name) is in front." : "\(name) was opened but is not in front yet.", args)
+        let limits = viewOnly ? " You can look at it, read it and quit it. Clicks and typing there are the user's." : ""
+        return try await result((app.isActive ? "\(name) is in front." : "\(name) was opened but is not in front yet.") + limits, args)
     }
 
     private func quitApp(_ args: Args) async throws -> [ToolContent] {
         let name = try args.text("name")
         guard let app = Apps.running(name) else { throw ToolError("\(name) is not running.") }
-        try await authorize(app)
+        try await authorize(app, viewing: true)
         let force = args.flag("force")
         if force && !store.asksNothing {
             let answer = await hub.prompt(.approval, "\(app.localizedName ?? name) zorla kapatılsın mı?",

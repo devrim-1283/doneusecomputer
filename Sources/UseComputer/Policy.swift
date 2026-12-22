@@ -28,6 +28,9 @@ struct Policy: Codable, Equatable {
         "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
         "com.dashlane.dashlanephonefinal", "org.keepassxc.keepassxc", "com.lastpass.LastPass",
     ]
+    /// Sealed apps the agent may open, see, read and quit. Clicks and typing stay closed, because they could approve
+    /// the agent's own requests.
+    static let viewOnly: Set<String> = ["com.anthropic.claudefordesktop"]
     static let consent: Set<String> = ["com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent"]
     /// Parts of the desktop itself. They hold no user content of their own.
     static let desktop: Set<String> = ["com.apple.dock", "com.apple.Spotlight", "com.apple.controlcenter",
@@ -42,9 +45,13 @@ struct Policy: Codable, Equatable {
         return Self.desktop.contains(bundleID) ? .allow : defaultApp
     }
 
+    func viewRule(for bundleID: String) -> Rule {
+        Self.viewOnly.contains(bundleID) ? apps[bundleID] ?? defaultApp : rule(for: bundleID)
+    }
+
     /// Apps left out of screenshots.
     var hidden: Set<String> {
-        Self.sealed.union(apps.filter { $0.value == .deny }.keys).union(permissionDialogs == .deny ? Self.consent : [])
+        Self.sealed.filter { viewRule(for: $0) == .deny }.union(apps.filter { $0.value == .deny }.keys).union(permissionDialogs == .deny ? Self.consent : [])
     }
 
     /// Later layers win key by key; `apps` merges per app.
@@ -85,8 +92,8 @@ struct Policy: Codable, Equatable {
         return object
     }
 
-    func appRule(_ id: String) -> Rule {
-        let rule = policy.rule(for: id)
+    func appRule(_ id: String, viewing: Bool = false) -> Rule {
+        let rule = viewing ? policy.viewRule(for: id) : policy.rule(for: id)
         return rule == .ask && sessionApps.contains(id) ? .allow : rule
     }
     var shellRule: Rule { policy.shell == .ask && sessionShell ? .allow : policy.shell }

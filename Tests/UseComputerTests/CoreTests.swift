@@ -42,6 +42,14 @@ import Testing
         let policy = try Policy.merge([["apps": ["com.apple.Passwords": "allow"], "defaultApp": "allow"]])
         #expect(policy.rule(for: "com.apple.Passwords") == .deny)
     }
+    @Test func claudeAppCanBeSeenButNotOperated() throws {
+        let claude = "com.anthropic.claudefordesktop"
+        let open = try Policy.merge([["defaultApp": "allow", "apps": [claude: "allow"]]])
+        #expect(open.viewRule(for: claude) == .allow && open.rule(for: claude) == .deny && !open.hidden.contains(claude))
+        #expect(open.viewRule(for: "com.apple.Passwords") == .deny)
+        let managed = try Policy.merge([["defaultApp": "allow"], ["apps": [claude: "deny"]]])
+        #expect(managed.viewRule(for: claude) == .deny && managed.hidden.contains(claude))
+    }
     @Test func allowingEverythingKeepsSealedAndManagedLimits() throws {
         let open: [String: Any] = ["defaultApp": "allow", "shell": "allow"]
         let policy = try Policy.merge([open, ["shell": "ask"]])
@@ -202,8 +210,9 @@ import Testing
         let open = try Policy.merge([["permissionDialogs": "allow", "defaultApp": "allow"]])
         #expect(open.rule(for: "com.apple.UserNotificationCenter") == .allow)
         for id in ["com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.anthropic.claudefordesktop"] {
-            #expect(open.rule(for: id) == .deny && open.hidden.contains(id))
+            #expect(open.rule(for: id) == .deny)
         }
+        #expect(open.hidden.isSuperset(of: ["com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent"]))
         let quiet = try Policy.merge([["defaultApp": "allow"]])
         #expect(quiet.rule(for: "com.apple.UserNotificationCenter") == .ask)
         let managed = try Policy.merge([["permissionDialogs": "allow"], ["permissionDialogs": "deny"]])
