@@ -18,6 +18,7 @@ UseComputer can see the screen and control the mouse, the keyboard and the termi
 - **Skills.** A skill started with `/name` has the full power of Claude Code: files, commands and connectors, under your own Claude Code permission rules. With `fullAccess` on, every chat in the box has this power. Set `skills` to `false` where the chat box should only use apps.
 - **Notes.** Claude can read everything in `notesVault`. Do not keep passwords there.
 - **Terminal apps.** If you allow one, commands typed there are not asked about, even with `"shell": "ask"`.
+- **Claude Code's installer.** If Claude Code is missing, UseComputer downloads and runs `https://claude.ai/install.sh` or `install.ps1` as your user. `"installClaude": false` prevents this.
 
 ## Report a problem
 

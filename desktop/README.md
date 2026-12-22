@@ -4,29 +4,41 @@ The same chat box and the same 20 tools as the [Mac app](../README.md), in one R
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code) and one of these packages from the [releases](https://github.com/devrim-1283/usecomputer/releases). Neither installer needs administrator rights.
+Take one of these from the [releases](https://github.com/devrim-1283/usecomputer/releases). The `.msi` and `.deb` install for all users and need an administrator. The other packages install for you alone.
 
-| System | Package |
-|---|---|
-| Linux, 64-bit Intel or AMD | `usecomputer-<version>-linux-x64.tar.gz` |
-| Linux, 64-bit ARM | `usecomputer-<version>-linux-arm64.tar.gz` |
-| Windows 10 or 11 | `usecomputer-<version>-windows-x64.zip` |
+| System | Installer | Without administrator rights |
+|---|---|---|
+| Windows 10 or 11 | `windows-x64.msi` | `windows-x64.zip` |
+| Debian 12, Ubuntu 22.04 or later, Intel or AMD | `linux-x64.deb` | `linux-x64.tar.gz` |
+| The same on 64-bit ARM | `linux-arm64.deb` | `linux-arm64.tar.gz` |
 
-Linux, in the unpacked folder:
+On Windows open the `.msi`. On Linux:
 
 ```bash
-./install.sh
+sudo apt install ./usecomputer-*.deb
 ```
 
-Windows, in PowerShell in the unpacked folder:
+From the unpacked `.tar.gz` or `.zip`, run `./install.sh` or, in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer copies the program, adds a menu entry and connects it to Claude Code. Then open **UseComputer** from the menu.
+Then open **UseComputer** from the menu. If [Claude Code](https://claude.com/claude-code) is missing, UseComputer installs it for your user with Anthropic's own installer. It also connects itself to Claude Code and offers to open the sign-in page.
 
 The Windows program is not signed. SmartScreen may warn about it the first time; "More info" shows the button to run it.
+
+### Many computers
+
+```powershell
+msiexec /i usecomputer-<version>-windows-x64.msi /qn /norestart
+```
+
+A newer version replaces the old one. Claude Code belongs to each user, so it is installed when that user first opens UseComputer. `usecomputer setup` does the same without a window, for a logon script. To keep UseComputer from installing it, set `"installClaude": false` in the administrator's `policy.json` (see below).
+
+### Uninstall
+
+Remove UseComputer in the Windows settings, or with `sudo apt remove usecomputer`. Then run `claude mcp remove --scope user usecomputer`. Claude Code itself stays.
 
 ## What is different from the Mac
 
@@ -53,4 +65,4 @@ The tests with real programs run on a virtual Linux desktop, so they do not touc
 docker build -f Dockerfile.test -t usecomputer-test . && docker run --rm --init -v "$PWD":/work usecomputer-test sh -c 'cargo build && tests/desktop.sh python3 tests/e2e.py /target/debug/usecomputer && tests/desktop.sh python3 tests/box.py /target/debug/usecomputer'
 ```
 
-GitHub Actions runs the same tests on Linux, and `tests/e2e.py` with Notepad and Calculator on Windows. A tag such as `v0.2.0` builds the packages.
+GitHub Actions runs the same tests on Linux, and `tests/e2e.py` with Notepad and Calculator on Windows. It also installs, starts and removes every package. A tag such as `v0.3.0` attaches them to a release.

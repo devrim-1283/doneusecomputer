@@ -6,17 +6,27 @@ Claude'un bilgisayarı senin gibi kullanmasını sağlar. macOS, Linux ve Window
 
 ## Kurulum
 
-Linux ve Windows paketleri [sürümler](https://github.com/devrim-1283/usecomputer/releases) sayfasında, kurulumu ve farkları [desktop/README.md](desktop/README.md) anlatıyor. Aşağısı Mac için. macOS 14 ya da üstü, Xcode ve bir Apple imza kimliği gerekir.
+Sistemine uygun kurucuyu [sürümler](https://github.com/devrim-1283/usecomputer/releases) sayfasından indir:
+
+| Sistem | Kurucu |
+|---|---|
+| macOS 14 ve üstü, Apple silicon ve Intel | `usecomputer-<sürüm>-mac.dmg` |
+| Windows 10 ve 11 | `usecomputer-<sürüm>-windows-x64.msi` |
+| Debian 12, Ubuntu 22.04 ve üstü | `usecomputer-<sürüm>-linux-x64.deb` ya da `-linux-arm64.deb` |
+
+Yönetici izni istemeyen paketleri, sessiz kurulumu ve Linux ile Windows'taki farkları [desktop/README.md](desktop/README.md) anlatıyor. Aşağısı Mac için.
+
+Claude Code'u ayrıca kurman gerekmez. UseComputer ilk açılışta arar, yoksa Anthropic'in kendi kurucusuyla kurar, kendini MCP olarak ekler ve giriş sayfasını açmayı önerir. Kurmasını istemiyorsan kurallarda `installClaude` değerini `false` yap.
+
+Mac'te DMG'yi açıp UseComputer'ı Uygulamalar'a sürükle. Uygulama imzalı ama Apple onaylı (notarized) değil, bu yüzden macOS ilk açılışta durdurur. Sistem Ayarları, Gizlilik ve Güvenlik bölümünde "Yine de Aç"a bas.
+
+Kaynaktan kurmak için Xcode ve bir Apple imza kimliği gerekir:
 
 ```bash
 ./scripts/build-app.sh
 ```
 
-```bash
-claude mcp add --scope user usecomputer -- ~/Applications/UseComputer.app/Contents/MacOS/UseComputer mcp
-```
-
-API anahtarı ya da `.env` dosyası gerekmez, kutu var olan Claude Code girişini kullanır.
+API anahtarı ya da `.env` dosyası gerekmez, kutu Claude Code girişini kullanır.
 
 Uygulamayı açınca kutu iki izin ister: Erişilebilirlik (tıklamak ve yazmak için) ve Ekran kaydı (görmek için). İkisini de Sistem Ayarları'nda sen açarsın. Ekran kaydını açtıktan sonra kutudaki "yeniden başlat" düğmesine bas.
 
@@ -59,6 +69,7 @@ Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında dur
 | `maxScreenshotEdge` | görüntünün uzun kenarı, piksel | `1440` |
 | `agentModel` | kutudaki Claude'un modeli | `opus` |
 | `claudePath` | `claude` başka yerdeyse yolu | yok |
+| `installClaude` | Claude Code yoksa açılışta kurulsun mu | `true` |
 | `notesFolder` | Claude'un kendi notlarını yazdığı klasör | kurallar dosyasının yanı |
 | `notesVault` | okuyabileceği not klasörü, örneğin Obsidian kasası | yok |
 

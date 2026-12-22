@@ -33,7 +33,7 @@ pub fn prepare(policy: &Policy, say: &dyn Fn(&str)) -> Res<PathBuf> {
     let custom = policy.claude_path.as_deref();
     let claude = match find_claude(custom) {
         Err(missing) if !policy.install_claude => return Err(missing),
-        Err(_) => { say("Claude Code bu bilgisayarda yok, kuruluyor. Bir iki dakika sürebilir."); install(custom, say)? }
+        Err(_) => { say("Claude Code bu bilgisayarda yok, kuruluyor. Birkaç dakika sürebilir."); install(custom, say)? }
         Ok(claude) => claude,
     };
     connect(&claude, say)?;

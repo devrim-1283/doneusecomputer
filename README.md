@@ -19,24 +19,34 @@ The chat box itself is in Turkish for now. You can write to Claude in any langua
 
 ## Install
 
-**Linux and Windows:** see [desktop/README.md](desktop/README.md). The rest of this page describes the Mac app; the tools, the rules and the chat box are the same.
+Download the installer for your system from the [releases](https://github.com/devrim-1283/usecomputer/releases):
 
-**Mac:** you need macOS 14 or later, Xcode, a code signing identity (a free Apple Development one is enough) and [Claude Code](https://claude.com/claude-code).
+| System | Installer |
+|---|---|
+| macOS 14 or later, Apple silicon and Intel | `usecomputer-<version>-mac.dmg` |
+| Windows 10 or 11 | `usecomputer-<version>-windows-x64.msi` |
+| Debian 12, Ubuntu 22.04 or later | `usecomputer-<version>-linux-x64.deb` or `-linux-arm64.deb` |
+
+Packages without administrator rights, silent installation and the differences on Linux and Windows are in [desktop/README.md](desktop/README.md). The rest of this page describes the Mac app; the tools, the rules and the chat box are the same.
+
+**[Claude Code](https://claude.com/claude-code) is set up for you.** At its first start UseComputer looks for Claude Code. If it is missing, it runs Anthropic's own installer for your user, connects itself as an MCP server, and offers to open the sign-in page. Set `installClaude` to `false` in the [policy](#policy) to prevent the installation.
+
+**On the Mac**, open the image and drag UseComputer to Applications. The app is signed but not notarized by Apple, so macOS stops it the first time: open System Settings, Privacy & Security, and press "Open Anyway".
+
+To build it yourself you need Xcode and a code signing identity (a free Apple Development one is enough). This installs into `~/Applications`:
 
 ```bash
 git clone https://github.com/devrim-1283/usecomputer.git && cd usecomputer && ./scripts/build-app.sh
 ```
 
-```bash
-claude mcp add --scope user usecomputer -- ~/Applications/UseComputer.app/Contents/MacOS/UseComputer mcp
-```
-
-Open `~/Applications/UseComputer.app`. The chat box asks for two permissions, and only you can turn them on:
+The chat box asks for two permissions, and only you can turn them on:
 
 - **Accessibility**, to click and type.
 - **Screen Recording**, to see. Press the restart button in the chat box after you turn it on.
 
-There is no API key and no `.env` file. The chat box uses the Claude Code login you already have.
+There is no API key and no `.env` file. The chat box uses your Claude Code login.
+
+To uninstall, remove the app and run `claude mcp remove --scope user usecomputer`. Claude Code itself stays.
 
 ## Two ways to use it
 
@@ -91,6 +101,7 @@ By default the app asks before it uses an app for the first time and before ever
 | `maxScreenshotEdge` | long edge of a screenshot in pixels | `1440` |
 | `agentModel` | model for the chat box | `opus` |
 | `claudePath` | path of `claude`, if it is not in a usual place | none |
+| `installClaude` | install Claude Code at the start if it is missing | `true` |
 | `notesFolder` | where Claude keeps its own notes | next to the policy |
 | `notesVault` | a folder of Markdown notes it may read, such as an Obsidian vault | none |
 
@@ -129,7 +140,7 @@ Claude saves what it learns about your apps as short Markdown files, and looks t
 - It does not work while the screen is locked.
 - You share one mouse and one keyboard with it. If you switch to another app, it waits until your hands are still, brings its app back and types there. It never clicks a spot that another app has covered.
 - A model can misread a screen. Stay near the Mac for anything you cannot undo.
-- The app is not notarized, so build it on the Mac that runs it.
+- The Mac app is not notarized, so macOS asks for one extra step the first time.
 
 ## Development
 
@@ -143,7 +154,7 @@ swift test
 python3 scripts/mcp_client.py .build/debug/UseComputer screenshot '{}'
 ```
 
-`scripts/app_tour.py` opens the installed apps one by one and checks that each can be seen and read. The design is in [docs/design.md](docs/design.md).
+`scripts/build-dmg.sh` builds the disk image. `scripts/app_tour.py` opens the installed apps one by one and checks that each can be seen and read. The design is in [docs/design.md](docs/design.md).
 
 ## License
 
