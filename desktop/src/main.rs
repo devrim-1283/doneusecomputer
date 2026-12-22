@@ -12,6 +12,7 @@ mod platform;
 mod policy;
 mod screen;
 mod server;
+mod setup;
 mod shell;
 mod tools;
 mod ui;
@@ -22,8 +23,9 @@ use std::sync::{Arc, Mutex};
 fn main() {
     let result = match std::env::args().nth(1).as_deref() {
         Some("mcp") => server::bridge(),
+        Some("setup") => prepare_only(),
         Some("--version") => { println!("usecomputer {VERSION}"); Ok(()) }
-        Some(other) => Err(format!("Unknown option {other}. Use no option for the app, or `mcp` for an MCP client.")),
+        Some(other) => Err(format!("Unknown option {other}. Use no option for the app, `setup` to install and connect Claude Code, or `mcp` for an MCP client.")),
         None => app(),
     };
     if let Err(problem) = result {
@@ -32,6 +34,14 @@ fn main() {
         let _ = std::fs::write(state_dir().join("last-error.txt"), &problem);
         std::process::exit(1);
     }
+}
+
+/// For installers and administrators: everything the app does at its first start, except the sign-in.
+fn prepare_only() -> Res<()> {
+    prepare_state()?;
+    let mut store = policy::PolicyStore::default();
+    store.reload();
+    setup::prepare(&store.policy, &|text| println!("{text}")).map(|_| ())
 }
 
 fn app() -> Res<()> {

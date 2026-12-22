@@ -6,7 +6,7 @@ use crate::hub::{Ask, Hub, Order, Role, choice};
 use crate::meter::{ContextUse, Limits};
 use crate::notes::Notes;
 use crate::policy::{Policy, PolicyStore, Rule};
-use crate::{audit, instructions, shell};
+use crate::{audit, instructions, setup, shell};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -52,10 +52,16 @@ impl Agent {
         let agent = self.clone();
         std::thread::spawn(move || for order in orders { agent.obey(order) });
         let agent = self.clone();
+        // On its own thread, because it can wait for a download or for the user.
+        std::thread::spawn(move || {
+            setup::at_start(&agent.hub, &agent.policy(), &Cancel::default());
+            agent.refresh_commands();
+            agent.refresh_limits();
+        });
+        let agent = self.clone();
         // Other sessions use up the same plan, so the numbers are read again every few minutes.
         std::thread::spawn(move || {
-            agent.refresh_commands();
-            for tick in 0u64.. {
+            for tick in 1u64.. {
                 if tick % 100 == 0 { agent.refresh_limits() }
                 agent.hub.hand_over_unread();
                 pause(3.0);
@@ -387,7 +393,7 @@ fn through_login_shell(claude: PathBuf) -> Command {
     command
 }
 
-fn find_claude(custom: Option<&str>) -> Res<PathBuf> {
+pub fn find_claude(custom: Option<&str>) -> Res<PathBuf> {
     let file = if cfg!(windows) { "claude.exe" } else { "claude" };
     let usual = [user_home().join(".local/bin"), user_home().join(".claude/local"), PathBuf::from("/usr/local/bin")];
     let path = std::env::var_os("PATH").unwrap_or_default();

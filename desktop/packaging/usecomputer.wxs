@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For all users of the computer, so an administrator can roll it out with Group Policy or Intune. WiX 3. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*" Name="UseComputer" Version="$(var.Version)" Manufacturer="Done Dynamics" Language="1055" Codepage="1254" UpgradeCode="6A0D3C52-6E0B-4E0C-9C1F-6F6B1F0B7A31">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Languages="1055" SummaryCodepage="1254" Description="UseComputer $(var.Version)" />
+    <MajorUpgrade DowngradeErrorMessage="Bu bilgisayarda UseComputer'ın daha yeni bir sürümü kurulu." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="usecomputer.exe" SourceFile="..\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="usecomputer.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/devrim-1283/usecomputer" />
+
+    <!-- A running copy would keep the old file until the next restart. -->
+    <util:CloseApplication Id="CloseRunning" Target="usecomputer.exe" CloseMessage="yes" RebootPrompt="no" TerminateProcess="0" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="UseComputer">
+          <Component Id="Program" Guid="3C1B1E0A-0C8E-4B53-9D55-2A1D3C6C9E47" Win64="yes">
+            <File Id="Exe" Source="target\release\usecomputer.exe" KeyPath="yes">
+              <Shortcut Id="MenuEntry" Directory="ProgramMenuFolder" Name="UseComputer" Description="Claude bu bilgisayarı kullansın" Advertise="yes" Icon="usecomputer.exe" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Level="1"><ComponentRef Id="Program" /></Feature>
+
+    <WixVariable Id="WixUILicenseRtf" Value="target\license.rtf" />
+    <UIRef Id="WixUI_Minimal" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="UseComputer'ı aç. Claude Code yoksa o da kurulur." />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <!-- Runs in the window of the user who started the installer, without administrator rights. -->
+    <Property Id="WixShellExecTarget" Value="[#Exe]" />
+    <CustomAction Id="OpenApp" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+    <UI><Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenApp">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish></UI>
+  </Product>
+</Wix>

@@ -16,11 +16,7 @@ StartupWMClass=usecomputer
 Categories=Utility;
 ENTRY
 echo "Installed: $bin/usecomputer"
-if command -v claude >/dev/null 2>&1; then
-  claude mcp remove --scope user usecomputer >/dev/null 2>&1 || true
-  claude mcp add --scope user usecomputer -- "$bin/usecomputer" mcp
-else
-  echo "Claude Code was not found. Install it, then run: claude mcp add --scope user usecomputer -- $bin/usecomputer mcp"
-fi
+# Installs Claude Code if it is missing and connects UseComputer to it.
+"$bin/usecomputer" setup || echo "Open UseComputer to try again."
 [ "$XDG_SESSION_TYPE" = wayland ] && echo "This is a Wayland session. Log out and choose an X11 (Xorg) session to use UseComputer."
 exit 0

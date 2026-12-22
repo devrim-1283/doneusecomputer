@@ -1,6 +1,6 @@
 import Foundation
 
-let appVersion = "0.2.0"
+let appVersion = "0.3.0"
 
 struct ToolError: LocalizedError {
     let message: String

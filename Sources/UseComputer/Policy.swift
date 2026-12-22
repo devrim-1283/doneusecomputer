@@ -19,6 +19,8 @@ struct Policy: Codable, Equatable {
     var maxScreenshotEdge = 1440
     var agentModel = "opus"
     var claudePath: String?
+    /// Installs Claude Code at the start if it is missing.
+    var installClaude = true
     /// Where the agent keeps its own notes, and a vault it may read. See Notes.
     var notesFolder: String?
     var notesVault: String?

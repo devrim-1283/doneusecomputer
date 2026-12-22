@@ -136,14 +136,7 @@ import Foundation
         try input?.write(contentsOf: JSON.line(message))
     }
 
-    private func claude() throws -> String {
-        let candidates = [store.policy.claudePath, NSHomeDirectory() + "/.local/bin/claude",
-                          "/opt/homebrew/bin/claude", "/usr/local/bin/claude"].compactMap { $0 }
-        guard let path = candidates.first(where: FileManager.default.isExecutableFile) else {
-            throw ToolError("Claude Code bulunamadı. Kur ya da policy.json içinde claudePath yaz.")
-        }
-        return path
-    }
+    private func claude() throws -> String { try Setup.findClaude(store.policy.claudePath) }
 
     nonisolated static func server(executable: String, token: String, home: String) -> String {
         let server: [String: Any] = ["command": executable, "args": ["mcp"],

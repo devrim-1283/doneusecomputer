@@ -32,6 +32,8 @@ pub struct Policy {
     pub max_screenshot_edge: u32,
     pub agent_model: String,
     pub claude_path: Option<String>,
+    /// Installs Claude Code at the start if it is missing.
+    pub install_claude: bool,
     pub notes_folder: Option<String>,
     pub notes_vault: Option<String>,
 }
@@ -40,7 +42,7 @@ impl Default for Policy {
     fn default() -> Self {
         Policy {
             apps: BTreeMap::new(), default_app: Rule::Ask, shell: Rule::Ask, skills: true, full_access: false, audit_typed_text: false,
-            audit_retention_days: 90, max_screenshot_edge: 1440, agent_model: "opus".into(), claude_path: None,
+            audit_retention_days: 90, max_screenshot_edge: 1440, agent_model: "opus".into(), claude_path: None, install_claude: true,
             notes_folder: None, notes_vault: None,
         }
     }
@@ -119,6 +121,7 @@ impl Policy {
         let switch = match key {
             "skills" => &mut self.skills,
             "fullAccess" => &mut self.full_access,
+            "installClaude" => &mut self.install_claude,
             "auditTypedText" => &mut self.audit_typed_text,
             _ => return self.set_number(key, value),
         };

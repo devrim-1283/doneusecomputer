@@ -65,7 +65,11 @@ import ServiceManagement
         agent.watchLimits()
         hub.startCommand = { [agent] in agent.start($0, $1) }
         hub.refreshCommands = { [agent] in agent.refreshCommands() }
-        agent.refreshCommands()
+        Task { [agent, hub, store] in
+            await Setup(hub: hub, policy: store.policy).run()
+            agent.refreshCommands()
+            agent.refreshLimits()
+        }
         hub.startNewChat = { [weak self] in self?.newChat() }
         overlay = Overlay(hub: hub, permissions: permissions) { [menu] in
             // The same menu as in the menu bar, where a notch or many icons can hide it.

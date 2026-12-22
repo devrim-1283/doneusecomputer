@@ -4,7 +4,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "assets/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,22 +44,33 @@ jobs:
         if: runner.os == 'Windows'
         run: mkdir -p shots && SHOTS=$PWD/shots python tests/e2e.py target/release/usecomputer.exe
         timeout-minutes: 6
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "shots-${{ matrix.name }}", path: desktop/shots, retention-days: 5 }
       - name: Package
         run: |
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); P=usecomputer-$V-${{ matrix.name }}; mkdir -p out/$P
           cp ../LICENSE README.md out/$P/
-          if [ "$RUNNER_OS" = Windows ]; then cp target/release/usecomputer.exe install.ps1 out/$P/; (cd out && 7z a -bso0 $P.zip $P)
-          else cp target/release/usecomputer install.sh out/$P/; tar -C out -czf out/$P.tar.gz $P; fi
+          if [ "$RUNNER_OS" = Windows ]; then cp target/release/usecomputer.exe install.ps1 out/$P/; (cd out && 7z a -bso0 $P.zip $P); packaging/msi.sh out/$P.msi
+          else cp target/release/usecomputer install.sh out/$P/; tar -C out -czf out/$P.tar.gz $P; packaging/deb.sh out/$P.deb; fi
+      - name: Install, start and remove the system package
+        run: if [ "$RUNNER_OS" = Windows ]; then powershell -ExecutionPolicy Bypass -File tests/msi.ps1; else tests/deb.sh; fi
+        timeout-minutes: 8
       - name: Install the package like a user
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             powershell -ExecutionPolicy Bypass -File out/usecomputer-*/install.ps1 && "$LOCALAPPDATA/Programs/UseComputer/usecomputer.exe" --version | grep usecomputer
           else out/usecomputer-*-*/install.sh && ~/.local/bin/usecomputer --version; fi
       - uses: actions/upload-artifact@v4
-        with: { name: "package-${{ matrix.name }}", path: "desktop/out/usecomputer-*.*z*", if-no-files-found: error, retention-days: 5 }
+        if: always()
+        with: { name: "shots-${{ matrix.name }}", path: desktop/shots, retention-days: 5 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "package-${{ matrix.name }}"
+          path: |
+            desktop/out/*.zip
+            desktop/out/*.msi
+            desktop/out/*.tar.gz
+            desktop/out/*.deb
+          if-no-files-found: error
+          retention-days: 5
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build

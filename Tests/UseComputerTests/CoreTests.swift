@@ -356,3 +356,16 @@ import Testing
         }
     }
 }
+
+struct SetupTests {
+    @Test func signInIsOfferedOnlyWhenClear() {
+        #expect(Setup.saysSignedOut("exit 1\n{\"loggedIn\": false}"))
+        #expect(!Setup.saysSignedOut("exit 0\n{\"loggedIn\": true}") && !Setup.saysSignedOut("exit 127\ncommand not found"))
+    }
+    @Test func temporaryPlacesAreNotConnected() {
+        #expect(Setup.isTemporary("/Volumes/UseComputer 0.3.0/UseComputer.app"))
+        #expect(Setup.isTemporary("/private/var/folders/x/T/AppTranslocation/1/d/UseComputer.app"))
+        #expect(!Setup.isTemporary("/Applications/UseComputer.app"))
+    }
+    @Test func pathsAreQuoted() { #expect(Setup.quoted("/a b/it's") == "'/a b/it'\\''s'") }
+}

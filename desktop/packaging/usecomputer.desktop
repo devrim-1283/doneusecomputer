@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=UseComputer
+Comment=Lets Claude use this computer
+Comment[tr]=Claude bu bilgisayarı kullansın
+Exec=/usr/bin/usecomputer
+Icon=usecomputer
+StartupWMClass=usecomputer
+Categories=Utility;

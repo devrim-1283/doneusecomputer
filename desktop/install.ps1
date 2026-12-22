@@ -12,10 +12,7 @@ $link.TargetPath = $program
 $link.Description = 'Lets Claude use this computer'
 $link.Save()
 Write-Host "Installed: $program"
-if (Get-Command claude -ErrorAction SilentlyContinue) {
-    $ErrorActionPreference = 'Continue'
-    claude mcp remove --scope user usecomputer 2>$null | Out-Null
-    claude mcp add --scope user usecomputer -- $program mcp
-} else {
-    Write-Host "Claude Code was not found. Install it, then run: claude mcp add --scope user usecomputer -- `"$program`" mcp"
-}
+# Installs Claude Code if it is missing and connects UseComputer to it. The pipe makes PowerShell wait for a program without a console.
+$ErrorActionPreference = 'Continue'
+& $program setup 2>&1 | ForEach-Object { "$_" } | Write-Host
+if ($LASTEXITCODE) { Write-Host 'Open UseComputer to try again.' }
