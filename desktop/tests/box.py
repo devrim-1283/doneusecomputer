@@ -97,6 +97,8 @@ short = box()[3]
 click(200, 32); run("xdotool", "type", "--delay", "8", "uzun bir istek yaziyorum " * 40); time.sleep(1); picture("15-long")
 long = box()
 check("a long prompt scrolls inside the field and does not push the box off the screen", 30 < long[3] - short < 100 and long[2] == 340)
+press("ctrl+a"); press("ctrl+x"); emptied = box()[3]; press("ctrl+v")
+check("cut and paste work in the field", emptied == short and box() == long)
 press("Return"); time.sleep(3); picture("16-long-sent")
 check("the sent prompt wraps in its bubble and the field is small again", 330 < box()[3] < 480 and box()[2] == 340)
 write("/new"); press("Return"); time.sleep(1)
