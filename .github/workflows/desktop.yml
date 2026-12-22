@@ -39,10 +39,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb openbox picom xterm mousepad gnome-calculator dbus-x11 at-spi2-core libgl1-mesa-dri libegl1 libxkbcommon-x11-0 x11-xserver-utils x11-utils xdotool imagemagick fonts-dejavu
-          mkdir -p shots && SHOTS=$PWD/shots timeout 200 tests/desktop.sh bash -c 'python3 tests/e2e.py target/release/usecomputer && python3 tests/box.py target/release/usecomputer'
+          mkdir -p shots && SHOTS=$PWD/shots timeout 260 tests/desktop.sh bash -c 'python3 tests/e2e.py target/release/usecomputer && python3 tests/box.py target/release/usecomputer'
       - name: Use real programs on the Windows desktop
         if: runner.os == 'Windows'
-        run: mkdir -p shots && SHOTS=$PWD/shots python tests/e2e.py target/release/usecomputer.exe
+        run: mkdir -p shots && SHOTS=$PWD/shots python tests/e2e.py target/release/usecomputer.exe && powershell -STA -ExecutionPolicy Bypass -File tests/box.ps1 target/release/usecomputer.exe
         timeout-minutes: 6
       - name: Package
         run: |

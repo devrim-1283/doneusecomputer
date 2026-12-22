@@ -21,6 +21,8 @@ const RAISED: Color32 = Color32::from_rgb(52, 56, 60);
 const WIDTH: f32 = 340.0;
 const SMALL_WIDTH: f32 = 250.0;
 const MARGIN: f32 = 12.0;
+/// Five lines, as on the Mac. A longer prompt scrolls inside the field, so the box never grows off the screen.
+const FIELD_HEIGHT: f32 = 88.0;
 const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
 
 pub fn run(hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>) -> Res<()> {
@@ -270,7 +272,9 @@ impl ChatBox {
         ui.horizontal(|ui| {
             let edit = egui::TextEdit::multiline(&mut self.draft).id(id).hint_text(if asked { "Cevabını yaz" } else { "Bir şey iste" }).frame(Frame::NONE).margin(Margin::symmetric(0, 4)).desired_rows(1).desired_width(width - 34.0)
                 .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)).lock_focus(true).layouter(&mut paint);
-            let response = ui.add(edit);
+            // Vertical, because a scroll area in a row takes its full height even when it is empty.
+            let response = ui.vertical(|ui| egui::ScrollArea::vertical().id_salt("field").max_width(width - 34.0).max_height(FIELD_HEIGHT).min_scrolled_height(FIELD_HEIGHT)
+                .show(ui, |ui| ui.add(edit)).inner).inner;
             if self.focus { self.focus = false; response.request_focus(); caret_to_end(ui.ctx(), id, self.draft.chars().count()) }
             if response.changed() { self.edited() }
             let ready = !self.draft.trim().is_empty();
@@ -381,7 +385,9 @@ fn message(ui: &mut Ui, item: &Item) {
 }
 fn bubble(ui: &mut Ui, fill: Color32, corners: CornerRadius, mut job: LayoutJob) {
     job.wrap.max_width = 236.0;
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| Frame::new().fill(fill).corner_radius(corners).inner_margin(Margin::symmetric(11, 7)).show(ui, |ui| ui.label(job)));
+    // Laid out here, because a label in a right-to-left row does not wrap by itself.
+    let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| Frame::new().fill(fill).corner_radius(corners).inner_margin(Margin::symmetric(11, 7)).show(ui, |ui| ui.label(text)));
 }
 
 /// "/name" in blue, the rest as it is.
