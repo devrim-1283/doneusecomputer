@@ -4,17 +4,26 @@ import Foundation
 /// The conversation stays in one process and keeps its context until the user starts a new chat.
 @MainActor final class Agent {
     let token = UUID().uuidString
-    private let hub: Hub
-    private let store: PolicyStore
-    private var process: Process?
+    let hub: Hub
+    let store: PolicyStore
+    let audit: Audit
+    private(set) var process: Process?
     private var input: FileHandle?
     private var notes = ""
     private var model: String?
     private var window: Int?
+    private var commandsRead = Date.distantPast
+    var profile = Profile.screen
+    /// The chat before a skill took over, so the new session knows what was said.
+    var earlier = ""
+    /// Tools the user allowed for this chat.
+    var allowedTools: Set<String> = []
+    var isChatting: Bool { process?.isRunning == true }
 
-    init(hub: Hub, store: PolicyStore) {
+    init(hub: Hub, store: PolicyStore, audit: Audit) {
         self.hub = hub
         self.store = store
+        self.audit = audit
     }
 
     /// Keeps the list of notes ready for the next launch.
@@ -27,6 +36,7 @@ import Foundation
         do {
             if process?.isRunning != true { try launch() }
             hub.agentRunning = true
+            hub.hooks = HookCount()
             try write(["type": "user", "message": ["role": "user", "content": text]])
         } catch {
             hub.agentRunning = false
@@ -36,6 +46,8 @@ import Foundation
 
     /// Interrupts the turn but keeps the conversation. If Claude does not react, the process goes.
     func stop() {
+        // An interrupt ends the turn, but not the work it left in the background.
+        if !hub.background.isEmpty { return reset() }
         guard let process, process.isRunning, hub.agentRunning else { return }
         try? write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]])
         Task {
@@ -50,6 +62,9 @@ import Foundation
         process = nil
         input = nil
         window = nil
+        profile = .screen
+        allowedTools = []
+        hub.background = []
         hub.context = nil
         hub.agentRunning = false
     }
@@ -70,23 +85,35 @@ import Foundation
     func refreshLimits() {
         if process?.isRunning == true { return (try? write(Limits.request)) ?? () }
         guard let path = try? claude() else { return }
+        Task { hub.limits = await Self.query(path, ["--setting-sources", ""], Limits.request) { Limits($0) } ?? hub.limits }
+    }
+
+    /// Reads which skills exist. Hooks are off for this short session, because no work happens in it.
+    func refreshCommands() {
+        store.reload()
+        guard store.policy.skills else { return hub.commands = SlashCommand.local }
+        guard Date().timeIntervalSince(commandsRead) > 60, let path = try? claude() else { return }
+        commandsRead = Date()
         Task {
-            guard let limits = await Self.askLimits(path) else { return }
-            hub.limits = limits
+            hub.commands = await Self.query(path, ["--settings", "{\"disableAllHooks\":true}"],
+                                            SlashCommand.request) { SlashCommand.list(in: $0) } ?? hub.commands
         }
     }
 
-    private nonisolated static func askLimits(_ path: String) async -> Limits? {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async { continuation.resume(returning: readLimits(path)) }
+    private nonisolated static func query<Answer: Sendable>(_ path: String, _ options: [String], _ request: [String: Any],
+                                                            _ parse: @escaping @Sendable ([String: Any]) -> Answer?) async -> Answer? {
+        let line = JSON.line(request)
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async { continuation.resume(returning: ask(path, options, line, parse)) }
         }
     }
 
-    private nonisolated static func readLimits(_ path: String) -> Limits? {
+    private nonisolated static func ask<Answer>(_ path: String, _ options: [String], _ request: Data,
+                                                _ parse: ([String: Any]) -> Answer?) -> Answer? {
         let process = Process(), stdin = Pipe(), stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "",
-                             "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+                             "--strict-mcp-config", "--no-session-persistence"] + options
         process.currentDirectoryURL = Paths.home
         process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "CLAUDECODE" }
         process.standardInput = stdin
@@ -95,17 +122,17 @@ import Foundation
         guard (try? process.run()) != nil else { return nil }
         defer { process.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if process.isRunning { process.terminate() } }
-        try? stdin.fileHandleForWriting.write(contentsOf: JSON.line(Limits.request))
+        try? stdin.fileHandleForWriting.write(contentsOf: request)
         var buffer = LineBuffer()
         while case let chunk = stdout.fileHandleForReading.availableData, !chunk.isEmpty {
             for line in buffer.append(chunk) {
-                if let limits = JSON.parse(line).flatMap(Limits.init) { return limits }
+                if let answer = JSON.parse(line).flatMap(parse) { return answer }
             }
         }
         return nil
     }
 
-    private func write(_ message: [String: Any]) throws {
+    func write(_ message: [String: Any]) throws {
         try input?.write(contentsOf: JSON.line(message))
     }
 
@@ -118,25 +145,36 @@ import Foundation
         return path
     }
 
-    nonisolated static func arguments(executable: String, token: String, home: String, model: String, notes: String) -> [String] {
+    nonisolated static func server(executable: String, token: String, home: String) -> String {
         let server: [String: Any] = ["command": executable, "args": ["mcp"],
                                      "env": ["USECOMPUTER_AGENT": token, "USECOMPUTER_HOME": home]]
-        let config = String(decoding: JSON.line(["mcpServers": ["usecomputer": server]]), as: UTF8.self)
-        return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        return String(decoding: JSON.line(["mcpServers": ["usecomputer": server]]), as: UTF8.self)
+    }
+
+    nonisolated static func screenArguments(server: String, model: String, notes: String) -> [String] {
+        ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--model", model, "--system-prompt", Instructions.builtin(notes: notes),
-                "--tools", "", "--strict-mcp-config", "--mcp-config", config,
+                "--tools", "", "--strict-mcp-config", "--mcp-config", server,
                 "--allowedTools", "mcp__usecomputer", "--permission-mode", "dontAsk",
-                "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"]
+                "--setting-sources", "", "--no-session-persistence"]
     }
 
     private func launch() throws {
         store.reload()
         let process = Process(), stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
-        process.executableURL = URL(fileURLWithPath: try claude())
-        process.arguments = Self.arguments(executable: Bundle.main.executablePath ?? CommandLine.arguments[0], token: token,
-                                           home: Paths.home.path, model: store.policy.agentModel,
-                                           notes: notes)
-        process.currentDirectoryURL = Paths.home
+        let path = try claude(), model = store.policy.agentModel
+        let server = Self.server(executable: Bundle.main.executablePath ?? CommandLine.arguments[0], token: token, home: Paths.home.path)
+        switch profile {
+        case .screen:
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = Self.screenArguments(server: server, model: model, notes: notes)
+            process.currentDirectoryURL = Paths.home
+        case .full:
+            // Through the login shell, because hooks and connectors need the PATH and variables of the user's terminal.
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-lic", "exec \"$0\" \"$@\"", path] + Self.fullArguments(server: server, model: model, earlier: earlier)
+            process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        }
         process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "CLAUDECODE" }
         process.standardInput = stdin
         process.standardOutput = stdout
@@ -182,9 +220,11 @@ import Foundation
     private func received(_ line: Data, from source: Process) {
         guard process === source, let message = JSON.parse(line) else { return }
         switch message["type"] as? String {
-        case "assistant":
+        case "assistant" where message["parent_tool_use_id"] as? String == nil:
             measure(message)
-            showText(message)
+            show(message)
+        case "system": showSystem(message)
+        case "control_request": answerRequest(message)
         case "result": finished(message)
         case "rate_limit_event", "control_response": hub.limits = Limits(message) ?? hub.limits
         default: break
@@ -197,10 +237,13 @@ import Foundation
         hub.context = ContextUse(used: used, window: window)
     }
 
-    private func showText(_ message: [String: Any]) {
+    private func show(_ message: [String: Any]) {
         guard !hub.stopped else { return }
+        // Background work can start a new turn by itself.
+        hub.agentRunning = true
         let content = (message["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
         content.compactMap { $0["text"] as? String }.forEach { hub.post(.agent, $0) }
+        showTools(content)
     }
 
     private func finished(_ message: [String: Any]) {

@@ -9,6 +9,8 @@ struct Policy: Codable, Equatable {
     var shell: Rule = .ask
     /// macOS "X wants to access Y" dialogs. Password windows are separate and always closed to the agent.
     var permissionDialogs: Rule = .ask
+    /// Skills run in a normal Claude Code session. Off means the chat box only uses apps.
+    var skills = true
     var auditTypedText = false
     var auditRetentionDays = 90
     var maxScreenshotEdge = 1440

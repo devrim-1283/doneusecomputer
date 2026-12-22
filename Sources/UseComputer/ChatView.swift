@@ -15,6 +15,7 @@ struct ChatView: View {
     @State private var showsContext = false
     @State private var showsLimits = false
     @State private var listHeight: CGFloat = 0
+    @State private var selected = 0
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -40,6 +41,7 @@ struct ChatView: View {
             PromptCard(prompt: prompt) { hub.choose(prompt, $0) }
         }
         if showsLimits, let limits = hub.limits { LimitsDetail(limits: limits) }
+        if !suggestions.isEmpty { CommandList(commands: suggestions, selected: selected, choose: complete) }
         HStack(alignment: .bottom, spacing: 6) {
             input
             if let limits = hub.limits { limitsButton(limits) }
@@ -52,6 +54,7 @@ struct ChatView: View {
         if hub.needsUser { return "Seni bekliyor" }
         if hub.stopped { return "Durduruldu" }
         if let status = hub.status { return status }
+        if !hub.agentRunning, !hub.background.isEmpty { return "Arka planda" }
         return hub.isWorking ? "Düşünüyor" : "Hazır"
     }
     private var statusColor: Color {
@@ -149,7 +152,19 @@ struct ChatView: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(asked ? "Cevabını yaz" : "Bir şey iste", text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...5)
+                .foregroundStyle(showsCommand ? Color.clear : Color.primary)
+                .overlay(alignment: .topLeading) {
+                    // A text field has one color, so the command is drawn over it.
+                    if showsCommand { Text(CommandText.colored(draft.text)).font(.system(size: 13)).allowsHitTesting(false).accessibilityHidden(true) }
+                }
                 .focused($focused).onSubmit(send)
+                .onKeyPress(.downArrow) { move(1) }
+                .onKeyPress(.upArrow) { move(-1) }
+                .onKeyPress(.tab) { completeSelected() }
+                .onChange(of: draft.text) { _, text in
+                    selected = 0
+                    if text == "/" { hub.refreshCommands() }
+                }
                 .padding(.vertical, 7)
             Button(action: send) {
                 Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
@@ -169,7 +184,38 @@ struct ChatView: View {
         return focused ? Tint.working : Color.primary.opacity(0.15)
     }
 
+    // MARK: Commands
+
+    private var suggestions: [SlashCommand] { SlashCommand.suggestions(for: draft.text, in: hub.commands) }
+
+    /// Long texts wrap and scroll in the field, where the overlay could not follow.
+    private var showsCommand: Bool {
+        guard draft.text.count < 80, case .command = SlashCommand.read(draft.text, in: hub.commands) else { return false }
+        return true
+    }
+
+    private func complete(_ command: SlashCommand) {
+        draft.text = "/\(command.name) "
+        focused = true
+    }
+    private func completeSelected() -> KeyPress.Result {
+        guard suggestions.indices.contains(selected) else { return .ignored }
+        complete(suggestions[selected])
+        return .handled
+    }
+    private func move(_ step: Int) -> KeyPress.Result {
+        guard !suggestions.isEmpty else { return .ignored }
+        selected = min(max(0, selected + step), suggestions.count - 1)
+        return .handled
+    }
+
+    /// Return finishes a half-written command first, so nothing runs that the user has not seen in full.
+    private var returnCompletes: Bool {
+        draft.text.hasPrefix("/") && !suggestions.isEmpty && (selected > 0 || !showsCommand)
+    }
+
     private func send() {
+        if returnCompletes { return _ = completeSelected() }
         let text = draft.text
         draft.text = ""
         hub.userSent(text)
@@ -193,6 +239,15 @@ private struct MessageRow: View {
                 .background(UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: 4, topTrailingRadius: 14).fill(Tint.working))
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
                 .accessibilityLabel("Sen: \(item.text)")
+        case .command:
+            Text(CommandText.colored(item.text)).font(.system(size: 13, weight: .medium)).textSelection(.enabled)
+                .padding(.horizontal, 11).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Tint.command.opacity(0.16)))
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
+                .accessibilityLabel("Komut: \(item.text)")
+        case .activity:
+            Text(item.text).font(.system(size: 12, weight: .medium)).foregroundStyle(Tint.command).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .agent:
             Text(item.text).font(.system(size: 13)).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 20)

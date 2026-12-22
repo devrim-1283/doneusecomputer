@@ -39,6 +39,16 @@ There is no API key and no `.env` file. The chat box uses the Claude Code login 
 
 **From the chat box.** It starts Claude Code in the background with only these tools. No other app has to be open.
 
+**With a slash command.** Write `/` in the chat box to see the list, then use the arrow keys and Tab.
+
+| Command | What it does |
+|---|---|
+| `/new`, `/clear` | starts a new chat |
+| `/compact` | sums up a long chat to free context |
+| `/name` | runs any skill or custom command of your Claude Code, also from plugins |
+
+A skill moves the chat into a normal Claude Code session with your own settings, hooks and connectors, and the chat stays there until `/new`. Commands, skills and hooks are shown in blue. If you write only the name of a skill, the box offers it but does not run it.
+
 **From Claude Code, or any MCP client.** While that session controls the Mac, what you write in the chat box goes to it. When it finishes, the box answers by itself again.
 
 Press **Esc** or **Durdur** (Stop) at any time. Nothing moves again until you write.
@@ -70,6 +80,7 @@ By default the app asks before it uses an app for the first time and before ever
 | `defaultApp` | `allow`, `ask` or `deny` for apps without their own rule | `ask` |
 | `apps` | a rule per bundle id | none |
 | `shell` | `allow`, `ask` or `deny` | `ask` |
+| `skills` | `false` turns skills off. They are also off when `shell` is `deny` | `true` |
 | `permissionDialogs` | `allow`, `ask` or `deny` for clicking macOS "X wants to access Y" dialogs | `ask` |
 | `auditTypedText` | keep typed text in the audit log | `false` |
 | `auditRetentionDays` | days to keep the audit log | `90` |
@@ -79,6 +90,7 @@ By default the app asks before it uses an app for the first time and before ever
 | `notesFolder` | where Claude keeps its own notes | next to the policy |
 | `notesVault` | a folder of Markdown notes it may read, such as an Obsidian vault | none |
 
+- **Skills.** What your Claude Code settings already allow runs without a question. For everything else `shell` decides: `allow` runs it, `ask` shows a card in the chat box. If a hook asks for approval, you always get the card.
 - **Company rules.** An administrator can put the same file at `/Library/Application Support/UseComputer/policy.json`. Its values win over the user's.
 - **Work without asking.** "Sormadan çalış" in the settings menu allows every app and command.
 - **Permission dialogs.** "İzin pencerelerine bas" lets Claude click Allow when the task needs that access. This includes dialogs about UseComputer itself.
@@ -103,7 +115,7 @@ Claude saves what it learns about your apps as short Markdown files, and looks t
 - Notes that Claude reads are sent to the model you use.
 
 - UseComputer never writes screenshots to disk. They go from memory to the model you use.
-- The chat box keeps no session history. An outside Claude Code session does store the pictures it receives, in its own history.
+- The chat box keeps no session history, except for skills: those sessions are saved like any other Claude Code session. An outside Claude Code session does store the pictures it receives, in its own history.
 - Every tool call adds one line to `~/Library/Application Support/UseComputer/audit/`. Commands are logged in full, typed text only by its length.
 
 ## Limits

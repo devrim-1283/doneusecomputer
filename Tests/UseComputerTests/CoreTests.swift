@@ -272,3 +272,81 @@ import Testing
         #expect(hub.box == .open)
     }
 }
+
+@Suite struct CommandTests {
+    let answer: [String: Any] = ["response": ["response": ["commands": [
+        ["name": "gunaydin", "description": "Sabah brifingi (user)", "descriptionEnding": " (user)", "argumentHint": "[gün]"],
+        ["name": "data:analyze", "description": "Answer data questions"],
+        ["name": "clear", "description": "x", "builtin": true], ["name": "config", "description": "x", "builtin": true],
+    ]]]]
+    var commands: [SlashCommand] { SlashCommand.list(in: answer) ?? [] }
+
+    @Test func listsSkillsWithoutTerminalCommands() {
+        #expect(commands.map(\.name) == ["new", "clear", "compact", "gunaydin", "data:analyze"])
+        #expect(commands[3].about == "Sabah brifingi" && commands[3].hint == "[gün]")
+        #expect(SlashCommand.list(in: ["type": "result"]) == nil)
+    }
+    @Test func readsCommandsButLeavesPathsAlone() {
+        #expect(SlashCommand.read("/Günaydın 3", in: commands) == .command(commands[3], arguments: "3"))
+        #expect(SlashCommand.read("/yok", in: commands) == .unknown("yok"))
+        for text in ["/Users/devrim/a.txt dosyasını aç", "günaydın", "/", "/ merhaba"] {
+            #expect(SlashCommand.read(text, in: commands) == .text)
+        }
+    }
+    @Test func suggestsWhileWriting() {
+        #expect(SlashCommand.suggestions(for: "/", in: commands).count == 5)
+        #expect(SlashCommand.suggestions(for: "/gün", in: commands).map(\.name) == ["gunaydin"])
+        #expect(SlashCommand.suggestions(for: "/ana", in: commands).map(\.name) == ["data:analyze"])
+        #expect(SlashCommand.suggestions(for: "Günaydın", in: commands).map(\.name) == ["gunaydin"])
+        #expect(SlashCommand.suggestions(for: "/gunaydin 3", in: commands).isEmpty)
+        #expect(SlashCommand.suggestions(for: "günaydın nasılsın", in: commands).isEmpty)
+    }
+    @Test func countsHooksInOneLine() {
+        var hooks = HookCount()
+        let started: [String: Any] = ["subtype": "hook_started", "hook_event": "Stop"]
+        #expect(hooks.add(started) && hooks.add(started) && hooks.add(["subtype": "hook_response", "outcome": "error"]))
+        #expect(!hooks.add(["subtype": "init"]) && hooks.text == "Hook: Stop 2, 1 hata")
+    }
+    @MainActor @Test func routesCommandsAndText() {
+        let hub = Hub()
+        var log: [String] = []
+        hub.commands = commands
+        hub.sendToAgent = { log.append("text \($0)") }
+        hub.startCommand = { log.append("\($0.name)|\($1)") }
+        hub.startNewChat = { log.append("new") }
+        ["/new", "/clear", "/günaydın 3", "/yok", "selam"].forEach(hub.userSent)
+        #expect(log == ["new", "new", "gunaydin|/gunaydin 3", "text selam"])
+        hub.agentRunning = true
+        hub.userSent("/gunaydin")
+        #expect(log.count == 4 && hub.items.last?.role == .note)
+    }
+    @MainActor @Test func hooksShareOneRowPerTurn() {
+        let hub = Hub()
+        for _ in 0..<3 { _ = hub.hooks.add(["subtype": "hook_started", "hook_event": "Stop"]); hub.showHooks() }
+        #expect(hub.items.map(\.text) == ["Hook: Stop 3"])
+        hub.hooks = HookCount()
+        _ = hub.hooks.add(["subtype": "hook_started", "hook_event": "Stop"]); hub.showHooks()
+        #expect(hub.items.count == 2)
+    }
+}
+
+@Suite struct SkillPolicyTests {
+    @Test func policyDecidesAndHooksStillAsk() throws {
+        let open = try Policy.merge([["shell": "allow"]]), careful = Policy()
+        let bash: [String: Any] = ["tool_name": "Bash"]
+        #expect(Agent.rule(for: bash, open, allowed: []) == .allow && Agent.rule(for: bash, careful, allowed: []) == .ask)
+        #expect(Agent.rule(for: bash, careful, allowed: ["Bash"]) == .allow)
+        for extra in [["decision_reason_type": "hook"], ["decision_reason_type": "safetyCheck"], ["requires_user_interaction": true]] as [[String: Any]] {
+            #expect(Agent.rule(for: bash.merging(extra) { $1 }, open, allowed: ["Bash"]) == .ask)
+        }
+    }
+    @Test func closedByPolicy() throws {
+        let skill = SlashCommand(name: "a", about: "", kind: .skill)
+        #expect(Agent.obstacle(skill, Policy(), chatting: false) == nil)
+        for layer in [["shell": "deny"], ["skills": false]] as [[String: Any]] {
+            let policy = try Policy.merge([["shell": "allow", "skills": true], layer])
+            #expect(Agent.obstacle(skill, policy, chatting: true) != nil)
+            #expect(Agent.rule(for: ["tool_name": "Read"], policy, allowed: ["Read"]) == .deny)
+        }
+    }
+}

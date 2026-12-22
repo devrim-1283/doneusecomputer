@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 struct ChatItem: Identifiable, Equatable {
-    enum Role { case user, agent, note }
-    let id = UUID()
+    /// `command` is a "/name" the user sent; `activity` is a skill or hook at work. Both are blue.
+    enum Role { case user, command, agent, activity, note }
+    var id = UUID()
     let role: Role
     let text: String
 }
@@ -38,6 +39,11 @@ struct Prompt: Identifiable {
     private var userBox: Box?
     @Published var context: ContextUse?
     @Published var limits: Limits?
+    @Published var commands = SlashCommand.local
+    /// Work a skill left running after its turn.
+    @Published var background: Set<String> = []
+    var hooks = HookCount() { didSet { if hooks.events.isEmpty { hookRow = nil } } }
+    private var hookRow: UUID?
 
     private(set) var inbox: [String] = []
     private var lastExternalCall: Date?
@@ -48,9 +54,11 @@ struct Prompt: Identifiable {
     var stopAgent: () -> Void = {}
     var startNewChat: () -> Void = {}
     var refreshLimits: () -> Void = {}
+    var refreshCommands: () -> Void = {}
+    var startCommand: (SlashCommand, String) -> Void = { _, _ in }
 
     var needsUser: Bool { prompts.contains { $0.kind != .message } }
-    var isWorking: Bool { !stopped && (agentRunning || externalActive) }
+    var isWorking: Bool { !stopped && (agentRunning || externalActive || !background.isEmpty) }
     var externalActive: Bool {
         guard let last = lastExternalCall, !externalDone else { return false }
         return !prompts.isEmpty || Date().timeIntervalSince(last) < Self.externalWindow
@@ -83,9 +91,41 @@ struct Prompt: Identifiable {
         if items.count > 300 { items.removeFirst(items.count - 300) }
     }
 
+    /// One line per turn, however many hooks there are.
+    func showHooks() {
+        if let index = items.lastIndex(where: { $0.id == hookRow }) {
+            items[index] = ChatItem(id: items[index].id, role: .activity, text: hooks.text)
+        } else {
+            post(.activity, hooks.text)
+            hookRow = items.last?.id
+        }
+    }
+
+    /// The end of the chat, for a session that takes over.
+    var transcript: String {
+        let lines = items.suffix(12).filter { $0.role == .user || $0.role == .agent }
+            .map { "\($0.role == .user ? "User" : "Claude"): \($0.text)" }
+        return String(lines.joined(separator: "\n").suffix(3000))
+    }
+
     func userSent(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        switch SlashCommand.read(text, in: commands) {
+        case .text: deliver(text)
+        case .unknown(let name): post(.note, "/\(name) diye bir komut yok. Listeyi görmek için / yaz.")
+        case .command(let command, let arguments): run(command, arguments)
+        }
+    }
+
+    private func run(_ command: SlashCommand, _ arguments: String) {
+        if command.kind == .newChat { return startNewChat() }
+        guard !agentRunning else { return post(.note, "Önceki iş sürüyor. Bitince ya da durdurunca yeniden dene.") }
+        stopped = false
+        startCommand(command, "/\(command.name)" + (arguments.isEmpty ? "" : " \(arguments)"))
+    }
+
+    private func deliver(_ text: String) {
         post(.user, text)
         stopped = false
         if let waiting = prompts.first(where: { $0.kind != .approval }) { return resolve(waiting.id, text) }

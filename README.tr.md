@@ -24,6 +24,8 @@ Uygulamayı açınca kutu iki izin ister: Erişilebilirlik (tıklamak ve yazmak 
 
 Kutuya yaz: `WhatsApp'ı aç, Ayşe'ye "Yoldayım" yaz`. Kutu bu iş için arka planda Claude Code'u çalıştırır ve senin Claude hesabını kullanır.
 
+Kutuya `/` yazınca komut listesi açılır, ok tuşları ve Tab ile seçilir. `/new` ve `/clear` yeni sohbet başlatır, `/compact` uzayan sohbeti özetler. Claude Code'daki bütün skill'lerin de listededir, örneğin `/gunaydin`. Skill çalışınca sohbet, senin ayarların, hook'ların ve bağlantılarınla normal bir Claude Code oturumuna geçer ve `/new` yazana kadar orada kalır. Komutlar, skill'ler ve hook'lar mavi görünür. Yalnız "günaydın" yazarsan kutu skill'i önerir, kendiliğinden çalıştırmaz.
+
 Claude Code'dan da aynı işi isteyebilirsin. O oturum Mac'i kullanırken kutuya yazdıkların ona gider. Oturum bitmişse mesajı kutunun kendi Claude'u alır.
 
 Durdurmak için Esc'e ya da "Durdur"a bas. Yeniden yazana kadar hiçbir şeye dokunmaz.
@@ -47,6 +49,7 @@ Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında dur
 | `defaultApp` | `allow`, `ask`, `deny` | `ask` |
 | `apps` | bundle id başına kural | boş |
 | `shell` | `allow`, `ask`, `deny` | `ask` |
+| `skills` | `false` skill'leri kapatır, `shell` `deny` ise de kapalıdır | `true` |
 | `permissionDialogs` | `allow`, `ask`, `deny` | `ask` |
 | `auditTypedText` | yazılan metin kayda girsin mi | `false` |
 | `auditRetentionDays` | denetim kaydının saklanacağı gün | `90` |
@@ -55,6 +58,8 @@ Kurallar `~/Library/Application Support/UseComputer/policy.json` dosyasında dur
 | `claudePath` | `claude` başka yerdeyse yolu | yok |
 | `notesFolder` | Claude'un kendi notlarını yazdığı klasör | kurallar dosyasının yanı |
 | `notesVault` | okuyabileceği not klasörü, örneğin Obsidian kasası | yok |
+
+Skill içinde, Claude Code ayarlarının zaten izin verdiği araçlar sorulmadan çalışır. Kalanlara `shell` kuralı bakar: `allow` çalıştırır, `ask` kutuda onay kartı gösterir. Bir hook onay isterse kart her zaman çıkar.
 
 Şirket yöneticisi aynı dosyayı `/Library/Application Support/UseComputer/policy.json` yoluna koyarsa oradaki değerler kullanıcınınkini ezer. Dosya bozuksa her şey kapanır.
 
@@ -66,7 +71,7 @@ Claude uygulamalar hakkında öğrendiklerini kısa Markdown dosyaları olarak s
 
 ## Gizlilik ve disk
 
-Ekran görüntüsü diske yazılmaz, bellekten Claude'a gider. Kutunun kendi Claude oturumu da geçmiş dosyası bırakmaz. Dışarıdan bağlanan bir Claude Code oturumu ise görüntüleri kendi geçmişine (`~/.claude/projects`) kaydeder. Görüntü başına yer 70-260 KB'dır.
+Ekran görüntüsü diske yazılmaz, bellekten Claude'a gider. Kutunun kendi Claude oturumu da geçmiş dosyası bırakmaz. Skill oturumları bunun dışında, onlar her Claude Code oturumu gibi kaydedilir. Dışarıdan bağlanan bir Claude Code oturumu ise görüntüleri kendi geçmişine (`~/.claude/projects`) kaydeder. Görüntü başına yer 70-260 KB'dır.
 
 Her araç çağrısı `~/Library/Application Support/UseComputer/audit/` altında günlük dosyaya tek satır olarak düşer. Komutlar açık yazılır, yazılan metnin yalnız uzunluğu görünür.
 

@@ -39,7 +39,7 @@ import ServiceManagement
     private let store = PolicyStore()
     private let audit = Audit()
     private let permissions = Permissions()
-    private lazy var agent = Agent(hub: hub, store: store)
+    private lazy var agent = Agent(hub: hub, store: store, audit: audit)
     private lazy var tools = Tools(hub: hub, store: store, audit: audit)
     private lazy var server = Server(tools: tools, agentToken: agent.token)
     private var overlay: Overlay?
@@ -63,6 +63,9 @@ import ServiceManagement
         hub.stopAgent = { [agent] in agent.stop() }
         hub.refreshLimits = { [agent] in agent.refreshLimits() }
         agent.watchLimits()
+        hub.startCommand = { [agent] in agent.start($0, $1) }
+        hub.refreshCommands = { [agent] in agent.refreshCommands() }
+        agent.refreshCommands()
         hub.startNewChat = { [weak self] in self?.newChat() }
         overlay = Overlay(hub: hub, permissions: permissions) { [menu] in
             // The same menu as in the menu bar, where a notch or many icons can hide it.
