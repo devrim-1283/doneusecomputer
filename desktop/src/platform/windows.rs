@@ -310,6 +310,10 @@ pub fn type_text(text: &str, check: impl Fn(usize) -> Res<()>) -> Res<()> {
     Ok(())
 }
 
+/// The active window is the box itself then, so nobody knows.
+pub fn behind_box() -> Option<u64> { None }
+/// The stacking order of Windows is exact.
+pub fn is_clear(_: i32, _: i32) -> bool { true }
 pub fn idle_seconds() -> f64 {
     let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     if !unsafe { GetLastInputInfo(&mut last) }.as_bool() { return 10.0 }

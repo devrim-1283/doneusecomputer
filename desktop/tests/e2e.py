@@ -4,7 +4,7 @@ It needs a desktop of its own, because it types, clicks and closes windows. Pict
 import base64, json, os, pathlib, subprocess, sys, tempfile, time
 
 WINDOWS = os.name == "nt"
-EDITOR, CALCULATOR, OTHER = ("notepad", "calc", "charmap") if WINDOWS else ("mousepad", "gnome-calculator", "xterm")
+EDITOR, CALCULATOR, OTHER = ("notepad", "calc", "charmap") if WINDOWS else ("mousepad", "gnome-calculator", os.environ.get("OTHER", "xterm"))
 TEXT = "Merhaba Dünya ğüşıöç İĞÜŞÖÇ 42 €"
 home = pathlib.Path(tempfile.mkdtemp(prefix="usecomputer-e2e-"))
 policy = {"defaultApp": "allow", "shell": "allow", "apps": {OTHER: "deny"}}
@@ -82,7 +82,9 @@ client.tool("key", app=calculator, keys="esc")
 spot = place(client, calculator, "7")
 if spot:
     client.tool("click", x=spot[0], y=spot[1])
-check("a click presses a button", spot and "7" in client.tool("ui_read", app=calculator, query="7")[1])
+read = client.tool("ui_read", app=calculator, query="7")[1]
+# On Linux the display is a text box. The button itself says 7 too, which proves nothing.
+check("a click presses a button", spot and ("7" in read if WINDOWS else any(line.rstrip().removesuffix(" [focused]").endswith("= 7") for line in read.splitlines())))
 
 # Guards.
 failed, text, _ = client.tool("type", app=editor, text="x", screenshot=False)
@@ -109,8 +111,14 @@ check("a question times out politely", "No answer yet" in client.tool("chat_ask"
 audit = "".join(f.read_text(encoding="utf-8") for f in (home / "audit").glob("*.jsonl"))
 check("the audit log hides typed text", "ğüşıöç" not in audit and "characters>" in audit)
 client.tool("app_quit", name=editor, force=True, screenshot=False)
-# The bridge started the app, so nobody else ends it.
-subprocess.run(["taskkill", "/F", "/IM", "usecomputer.exe"] if WINDOWS else ["pkill", "-x", "usecomputer"], capture_output=True)
+# The bridge started the app, so nobody else ends it. Only this one: the user may have another open.
+if WINDOWS: subprocess.run(["taskkill", "/F", "/IM", "usecomputer.exe"], capture_output=True)
+for process in pathlib.Path("/proc").glob("[0-9]*"):
+    try:
+        ours = f"USECOMPUTER_HOME={home}".encode() in (process / "environ").read_bytes().split(b"\0")
+        # An AppImage has a second process that serves its files and ends by itself.
+        if ours and os.readlink(process / "exe").rpartition("/")[2] in ("usecomputer", "usecomputer-wayland"): os.kill(int(process.name), 15)
+    except OSError: pass
 
 wrong = [name for name, passed in results if not passed]
 print(f"{len(results) - len(wrong)}/{len(results)} passed", wrong or "")

@@ -25,21 +25,19 @@ const MARGIN: f32 = 12.0;
 const FIELD_HEIGHT: f32 = 88.0;
 const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
 
+/// eframe knows no layer surfaces, so on Wayland the box brings its own window.
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+pub fn run(hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>) -> Res<()> {
+    let ctx = egui::Context::default();
+    let mut chat = ChatBox::new(&ctx, hub, store);
+    os::run_box(&ctx, |ui| chat.draw(ui))
+}
+#[cfg(not(all(target_os = "linux", feature = "wayland")))]
 pub fn run(hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>) -> Res<()> {
     let window = egui::ViewportBuilder::default().with_title("UseComputer").with_app_id("usecomputer").with_decorations(false).with_transparent(!cfg!(windows))
         .with_always_on_top().with_taskbar(false).with_resizable(false).with_active(false).with_inner_size([WIDTH, 160.0]);
     let options = eframe::NativeOptions { viewport: window, ..Default::default() };
-    eframe::run_native("UseComputer", options, Box::new(|context| {
-        let ctx = context.egui_ctx.clone();
-        let waker = hub.clone();
-        let _ = hub.repaint.set(Box::new(move || {
-            let size = waker.state().size();
-            sync_visibility(size == BoxSize::Hidden);
-            ctx.request_repaint();
-        }));
-        style(&context.egui_ctx);
-        Ok(Box::new(ChatBox { hub, store, draft: String::new(), selected: 0, settings: false, peek: None, size: Vec2::ZERO, corner: None, changed: None, placed: false, focus: false }))
-    })).map_err(|e| e.to_string())
+    eframe::run_native("UseComputer", options, Box::new(|context| Ok(Box::new(ChatBox::new(&context.egui_ctx, hub, store))))).map_err(|e| e.to_string())
 }
 
 /// A hidden window gets no more frames, so it is hidden and shown from here and not from the frame itself.
@@ -87,7 +85,21 @@ struct Shown { items: Vec<Item>, prompts: Vec<Prompt>, commands: Vec<SlashComman
 
 impl eframe::App for ChatBox {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] { if cfg!(windows) { PANEL.to_normalized_gamma_f32() } else { [0.0; 4] } }
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) { self.draw(ui) }
+}
+
+impl ChatBox {
+    fn new(ctx: &egui::Context, hub: Arc<Hub>, store: Arc<Mutex<PolicyStore>>) -> ChatBox {
+        let (waker, painter) = (hub.clone(), ctx.clone());
+        let _ = hub.repaint.set(Box::new(move || {
+            let size = waker.state().size();
+            sync_visibility(size == BoxSize::Hidden);
+            painter.request_repaint();
+        }));
+        style(ctx);
+        ChatBox { hub, store, draft: String::new(), selected: 0, settings: false, peek: None, size: Vec2::ZERO, corner: None, changed: None, placed: false, focus: false }
+    }
+    fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         // A last frame can come after hiding. It must not change the size of a window that is already away.
         if self.hub.state().size() == BoxSize::Hidden { return }
@@ -98,7 +110,8 @@ impl eframe::App for ChatBox {
         let area = egui::Area::new(egui::Id::unique("box")).fixed_pos([0.0, 0.0]).show(&ctx, |ui| {
             frame.show(ui, |ui| { ui.set_width(width - 30.0); self.header(ui, &shown); if !shown.small { self.content(ui, &shown) } })
         });
-        if ui.input(|i| i.pointer.primary_pressed()) && area.response.contains_pointer() && !ctx.egui_wants_pointer_input() { ctx.send_viewport_cmd(ViewportCommand::StartDrag) }
+        // Only where nothing else takes the press. The area itself always does, so egui counts as using the mouse in any case.
+        if ui.input(|i| i.pointer.primary_pressed()) && area.response.is_pointer_button_down_on() { ctx.send_viewport_cmd(ViewportCommand::StartDrag) }
         let card = self.peek_card(&ctx, width);
         self.place(&ctx, Vec2::new(width, area.response.rect.height().max(card).ceil()));
         // Clocks and the 150-second window of an outside session move without any event.

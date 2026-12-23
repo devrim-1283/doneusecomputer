@@ -17,7 +17,7 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 mod link {
     use super::*;
     pub use std::os::unix::net::UnixStream as Stream;
-    fn path() -> std::path::PathBuf { state_dir().join("mcp.sock") }
+    fn path() -> std::path::PathBuf { own_file("mcp.sock") }
     pub fn listen() -> Res<(std::os::unix::net::UnixListener, String)> {
         let _ = std::fs::remove_file(path());
         let listener = std::os::unix::net::UnixListener::bind(path()).map_err(|e| e.to_string())?;
@@ -167,7 +167,7 @@ fn copy(from: &mut impl Read, to: &mut impl Write) -> std::io::Result<()> {
 }
 fn connect_starting_app() -> Option<(Stream, String)> {
     if let Some(link) = link::connect() { return Some(link) }
-    let mut app = std::process::Command::new(std::env::current_exe().ok()?);
+    let mut app = std::process::Command::new(program().ok()?);
     app.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     crate::shell::quiet(&mut app).spawn().ok()?;
     (0..75).find_map(|_| { pause(0.2); link::connect() })

@@ -60,7 +60,11 @@ impl Sight {
 /// The app in front, not counting our own box.
 fn front(windows: &[Window]) -> Option<&Window> {
     let active = os::active_window();
-    windows.iter().find(|w| Some(w.id) == active && !w.own).or_else(|| if active_is_own(windows) { windows.iter().find(|w| !w.own) } else { None })
+    windows.iter().find(|w| Some(w.id) == active && !w.own).or_else(|| {
+        if !active_is_own(windows) { return None }
+        let behind = os::behind_box();
+        windows.iter().find(|w| Some(w.id) == behind && !w.own).or_else(|| windows.iter().find(|w| !w.own))
+    })
 }
 fn active_is_own(windows: &[Window]) -> bool { let active = os::active_window(); windows.iter().any(|w| w.own && Some(w.id) == active) }
 
@@ -315,6 +319,9 @@ impl Call<'_> {
         for point in points { self.authorize_window(now.owner(*point), false)? }
         self.check()?;
         self.require_same_owner(points)?;
+        if points.iter().any(|p| !os::is_clear(p.0, p.1)) {
+            return Err("Two windows overlap there and it is unclear which one is on top, so nothing was clicked. Bring the right one to the front with app_open.".into());
+        }
         os::pass_through(true);
         action();
         pause(0.05);

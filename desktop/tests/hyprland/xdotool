@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Understands the xdotool commands of box.py inside Hyprland. The mouse and the keyboard are the program in $INPUT."""
+import json, os, subprocess, sys, time
+
+def hyprctl(*words): return subprocess.run(["hyprctl", *words], capture_output=True, text=True).stdout
+def ask(what): return json.loads(hyprctl(what, "-j"))
+def use(*words, mods=0): subprocess.run([os.environ["INPUT"], *map(str, words)], env={**os.environ, "MODS": str(mods)}, check=True)
+def box(): return next((layer for screen in ask("layers").values() for layer in screen["levels"]["3"] if layer["namespace"] == "usecomputer"), None)
+def screen(): monitor = ask("monitors")[0]; return [round(monitor[edge] / monitor["scale"]) for edge in ("width", "height")]
+
+words = sys.argv[1:]
+while words:
+    command = words.pop(0)
+    if command == "search":
+        name = words[-1]; words = []
+        if "UseComputer" in name: print(*["box"] if box() else [])
+        else: print(*[window["address"] for window in ask("clients") if name in window["class"]], sep="\n")
+    elif command == "getwindowgeometry":
+        place = box(); words = []
+        print(f"X={place['x']}\nY={place['y']}\nWIDTH={place['w']}\nHEIGHT={place['h']}")
+    elif command == "mousemove":
+        spot = [words.pop(0), words.pop(0), *screen()]
+        use("move", *spot)
+        if words[:1] == ["click"]: words = words[2:]; time.sleep(0.1); use("click", *spot)
+    elif command == "drag":  # Not a command of xdotool: from x y to x y
+        use("drag", *words, *screen()); words = []
+    elif command == "type":
+        if words[0] == "--delay": words = words[2:]
+        use("type", words[0]); words = []
+    elif command == "key":
+        for key in words:
+            *mods, name = key.split("+")
+            use("type", {"Return": "\n", "Tab": "\t", "Escape": "\x1b"}.get(name, name), mods=sum({"shift": 1, "ctrl": 4}[mod] for mod in mods))
+        words = []
+    elif command in ("windowactivate", "windowmove", "windowsize"):
+        if words[0] == "--sync": words.pop(0)
+        window = f"window='address:{words.pop(0)}'"
+        if command == "windowactivate":
+            hyprctl("dispatch", f"hl.dsp.window.float({{{window},action='on'}})"); hyprctl("dispatch", f"hl.dsp.focus({{{window}}})")
+        else:
+            x, y = words.pop(0), words.pop(0)
+            hyprctl("dispatch", f"hl.dsp.window.{'move' if command == 'windowmove' else 'resize'}({{x={x},y={y},{window}}})")
+    else: sys.exit(f"xdotool stand-in: unknown command {command}")

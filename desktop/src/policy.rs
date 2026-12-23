@@ -51,7 +51,7 @@ impl Default for Policy {
 /// Never controllable, whatever the policy files say. Password stores, password windows, and apps in which a click
 /// could approve the agent's own requests. Ids are lower case, without ".exe".
 const SEALED: &[&str] = &[
-    "usecomputer", "claude", "claude-desktop",
+    "usecomputer", "usecomputer-wayland", "claude", "claude-desktop",
     "1password", "bitwarden", "keepass", "keepass2", "keepassxc", "dashlane", "lastpass", "proton pass", "protonpass", "enpass",
     // Linux: keyrings and password prompts
     "seahorse", "org.gnome.seahorse.application", "kwalletmanager", "kwalletmanager5", "kwalletd5", "kwalletd6", "gcr-prompter",
