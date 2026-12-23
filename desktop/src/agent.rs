@@ -182,7 +182,7 @@ impl Agent {
     }
 
     fn server(&self) -> Res<String> {
-        let program = std::env::current_exe().map_err(|e| e.to_string())?;
+        let program = program()?;
         let env = json!({"USECOMPUTER_AGENT": self.token, "USECOMPUTER_HOME": state_dir()});
         Ok(json!({"mcpServers": {"usecomputer": {"command": program, "args": ["mcp"], "env": env}}}).to_string())
     }

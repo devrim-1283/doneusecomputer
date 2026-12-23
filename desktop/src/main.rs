@@ -21,17 +21,18 @@ use base::*;
 use std::sync::{Arc, Mutex};
 
 fn main() {
+    leave_app_image();
     let result = match std::env::args().nth(1).as_deref() {
         Some("mcp") => server::bridge(),
         Some("setup") => prepare_only(),
-        Some("--version") => { println!("usecomputer {VERSION}"); Ok(()) }
+        Some("--version") => { println!("{NAME} {VERSION}"); Ok(()) }
         Some(other) => Err(format!("Unknown option {other}. Use no option for the app, `setup` to install and connect Claude Code, or `mcp` for an MCP client.")),
         None => app(),
     };
     if let Err(problem) = result {
-        eprintln!("usecomputer: {problem}");
+        eprintln!("{NAME}: {problem}");
         // On Windows the app has no console, so this file is the only place to find the reason.
-        let _ = std::fs::write(state_dir().join("last-error.txt"), &problem);
+        let _ = std::fs::write(own_file("last-error.txt"), &problem);
         std::process::exit(1);
     }
 }

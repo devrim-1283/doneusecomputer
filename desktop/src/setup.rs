@@ -49,11 +49,11 @@ fn install(custom: Option<&str>, say: &dyn Fn(&str)) -> Res<PathBuf> {
 
 /// Adds the MCP entry once for each place this program runs from. Someone who removes the entry does not get it back.
 fn connect(claude: &Path, say: &dyn Fn(&str)) -> Res<()> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
-    let mark = state_dir().join("connected.txt");
+    let program = program()?.display().to_string();
+    let mark = own_file("connected.txt");
     if std::fs::read_to_string(&mark).is_ok_and(|earlier| earlier == program) { return Ok(()) }
-    let _ = call(claude, &["mcp", "remove", "--scope", "user", "usecomputer"]);
-    let (added, output) = call(claude, &["mcp", "add", "--scope", "user", "usecomputer", "--", &program, "mcp"])?;
+    let _ = call(claude, &["mcp", "remove", "--scope", "user", NAME]);
+    let (added, output) = call(claude, &["mcp", "add", "--scope", "user", NAME, "--", &program, "mcp"])?;
     if !added { return Err(format!("UseComputer, Claude Code'a bağlanamadı. {}", clip(&output, 600))) }
     std::fs::write(mark, &program).map_err(|e| e.to_string())?;
     say("UseComputer, Claude Code'a bağlandı. Açık oturumlar yeniden başlayınca görür.");
