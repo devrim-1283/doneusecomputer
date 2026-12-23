@@ -47,8 +47,9 @@ pub fn find_app(name: &str) -> Option<App> {
     Some(App { ids: vec![normal_id(name)], name: name.into(), launch: format!("\"{}\"", program.display()) })
 }
 /// The shown name of the installed app that a window with these ids belongs to.
-pub fn shown_name(ids: &[String]) -> Option<String> {
-    best(entries(), |app| app.ids.iter().any(|id| ids.contains(id)), ids).map(|e| e.app.name.clone())
+pub fn shown_name(ids: &[String]) -> Option<String> { name_among(entries(), ids) }
+fn name_among(entries: &[Entry], ids: &[String]) -> Option<String> {
+    best(entries, |app| app.ids.iter().any(|id| ids.contains(id)), ids).map(|e| e.app.name.clone())
 }
 /// One program can have several entries, for example one for its settings. The one named after it, then the plainest, wins.
 fn best<'a>(entries: &'a [Entry], fits: impl Fn(&App) -> bool, wanted: &[String]) -> Option<&'a Entry> {
@@ -71,6 +72,7 @@ pub fn launch(app: &App, target: Option<&str>) -> Res<()> {
     }).collect();
     if let (Some(target), false) = (target, takes_file) { words.push(target.into()) }
     let (program, arguments) = words.split_first().ok_or("That app has no start command.")?;
+    debug!("apps", "starting {program} for {:?}, with a target: {}", app.ids, target.is_some());
     let mut command = std::process::Command::new(program);
     command.args(arguments).current_dir(user_home()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let mut child = crate::shell::quiet(&mut command).spawn().map_err(|e| format!("{} did not start: {e}", app.name))?;
@@ -93,6 +95,33 @@ fn split_command(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn entry(ids: &[&str], name: &str, launch: &str) -> Entry {
+        Entry { app: App { ids: ids.iter().map(|i| i.to_string()).collect(), name: name.into(), launch: launch.into() }, terminal: false }
+    }
+    fn ids(names: &[&str]) -> Vec<String> { names.iter().map(|n| n.to_string()).collect() }
+
+    #[test] fn names_a_window_after_its_app() {
+        // The settings entry shares the program with the app itself and comes first in the folder.
+        let entries = [entry(&["files-settings", "files"], "Files Settings", "files --settings"), entry(&["files"], "Files", "files %U")];
+        assert_eq!(name_among(&entries, &ids(&["files"])).as_deref(), Some("Files"));
+        // A window can carry its class and its program; either one is enough.
+        assert_eq!(name_among(&entries, &ids(&["org.example.window", "files"])).as_deref(), Some("Files"));
+        assert_eq!(name_among(&entries, &ids(&["file"])), None);
+        assert_eq!(name_among(&entries, &[]), None);
+    }
+    #[test] fn reads_desktop_entries() {
+        let folder = std::env::temp_dir().join(format!("usecomputer-entries-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let read = |name: &str, text: &str| { let path = folder.join(name); std::fs::write(&path, text).unwrap(); read_entry(&path) };
+        let shown = read("org.example.Notes.desktop", "[Desktop Entry]\nName=Notes\nExec=env A=1 /opt/notes/notes-bin %U\nStartupWMClass=NotesWindow\nTerminal=true\n[Desktop Action new]\nName=New\nExec=other\n");
+        let hidden = read("hidden.desktop", "[Desktop Entry]\nName=Hidden\nExec=hidden\nNoDisplay=true\n");
+        let broken = read("broken.desktop", "[Desktop Entry]\nName=No command\n");
+        std::fs::remove_dir_all(&folder).unwrap();
+        let shown = shown.unwrap();
+        assert_eq!((shown.app.name.as_str(), shown.app.launch.as_str(), shown.terminal), ("Notes", "env A=1 /opt/notes/notes-bin %U", true));
+        assert_eq!(shown.app.ids, ["org.example.Notes", "NotesWindow", "notes-bin"].map(normal_id));
+        assert!(hidden.is_none() && broken.is_none());
+    }
     #[test] fn splits_start_commands() {
         assert_eq!(split_command(r#"env A=1 "/opt/My App/run" --name "" %U"#), ["env", "A=1", "/opt/My App/run", "--name", "", "%U"]);
     }
