@@ -124,7 +124,8 @@ impl ChatBox {
         let Some(corner) = self.corner.or_else(|| monitor.map(|m| egui::pos2(m.x - MARGIN, MARGIN + 24.0))) else { return };
         self.corner = Some(corner);
         let settled = self.changed.is_none_or(|c| c.elapsed() > Duration::from_millis(800));
-        if let Some(outer) = outer.filter(|_| settled && self.size.x > 0.0) {
+        // On Wayland the box steps far out of the screen while the agent clicks. That is no move by the user.
+        if let Some(outer) = outer.filter(|o| settled && self.size.x > 0.0 && o.left() < 10_000.0) {
             let moved = (outer.right_top() - corner).length() > 3.0;
             // Some window managers choose the first place themselves. Then it is asked for once more.
             if moved && !self.placed { self.size = Vec2::ZERO } else if moved { self.corner = Some(outer.right_top()) }

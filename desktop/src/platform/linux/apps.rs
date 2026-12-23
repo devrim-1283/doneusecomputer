@@ -46,6 +46,18 @@ pub fn find_app(name: &str) -> Option<App> {
     let program = std::env::split_paths(&path).map(|f| f.join(name)).find(|p| !name.contains('/') && p.is_file())?;
     Some(App { ids: vec![normal_id(name)], name: name.into(), launch: format!("\"{}\"", program.display()) })
 }
+/// The ids and the name of the app behind a window, from its classes, best one first, and its program. Interpreters are
+/// left out, because they say nothing about the app.
+pub fn identify(classes: &[String], pid: u32) -> (Vec<String>, String) {
+    let mut ids: Vec<String> = classes.iter().map(|c| normal_id(c)).collect();
+    let program = std::fs::read_link(format!("/proc/{pid}/exe")).ok().and_then(|p| p.file_name().map(|n| normal_id(&n.to_string_lossy())));
+    ids.extend(program.filter(|p| !["python", "perl", "bash", "sh", "electron", "java", "node", "gjs"].iter().any(|i| p.starts_with(i))));
+    ids.dedup();
+    if ids.is_empty() { ids.push("unknown".into()) }
+    let name = shown_name(&ids).or_else(|| classes.first().cloned()).unwrap_or_else(|| ids[0].clone());
+    (ids, name)
+}
+
 /// The shown name of the installed app that a window with these ids belongs to.
 pub fn shown_name(ids: &[String]) -> Option<String> { name_among(entries(), ids) }
 fn name_among(entries: &[Entry], ids: &[String]) -> Option<String> {

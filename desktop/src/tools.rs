@@ -315,6 +315,9 @@ impl Call<'_> {
         for point in points { self.authorize_window(now.owner(*point), false)? }
         self.check()?;
         self.require_same_owner(points)?;
+        if points.iter().any(|p| !os::is_clear(p.0, p.1)) {
+            return Err("Two windows overlap there and it is unclear which one is on top, so nothing was clicked. Bring the right one to the front with app_open.".into());
+        }
         os::pass_through(true);
         action();
         pause(0.05);

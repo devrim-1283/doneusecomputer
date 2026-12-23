@@ -1,6 +1,6 @@
 //! Controls of other apps, read through the accessibility bus (AT-SPI). The same on every display server, except for
 //! where an app's own coordinates start.
-use super::x11::inner_corner;
+use super::display::{COUNTS_FROM, inner_corner};
 use crate::base::*;
 use crate::platform::{Element, Rect, Window};
 use std::collections::VecDeque;
@@ -40,7 +40,7 @@ impl Tree {
     }
     fn states(&self, node: &Node) -> u64 { self.call::<Vec<u32>>(node, NODE, "GetState").map_or(0, |s| s.iter().take(2).enumerate().map(|(i, part)| (*part as u64) << (32 * i)).sum()) }
     fn rect(&self, node: &Node) -> Option<Rect> {
-        let answer = self.bus.call_method(Some(node.0.as_str()), &node.1, Some("org.a11y.atspi.Component"), "GetExtents", &0u32).ok()?;
+        let answer = self.bus.call_method(Some(node.0.as_str()), &node.1, Some("org.a11y.atspi.Component"), "GetExtents", &COUNTS_FROM).ok()?;
         let (x, y, w, h) = answer.body().deserialize::<(i32, i32, i32, i32)>().ok()?;
         (w > 1 && h > 1).then_some(Rect { x, y, w, h })
     }
@@ -63,15 +63,23 @@ impl Tree {
 struct Reading { offset: (i32, i32), shown: u64 }
 impl Reading {
     /// GTK 4 counts from the corner of its own window and never says that a control is showing, only that it is visible.
+    /// On Wayland every app counts like that, because none knows where it is on the screen.
     fn of(tree: &Tree, app: &Node, window: &Window) -> Reading {
-        let corner = tree.children(app).iter().find_map(|w| tree.rect(w)).filter(|r| (r.x, r.y) == (0, 0));
-        match corner.and_then(|_| inner_corner(window.id as u32)).filter(|c| *c != (0, 0)) {
+        let own = tree.children(app);
+        if COUNTS_FROM == FROM_WINDOW {
+            let shows = own.iter().any(|w| tree.states(w) & SHOWING != 0);
+            return Reading { offset: inner_corner(window.id).unwrap_or((window.rect.x, window.rect.y)), shown: if shows { SHOWING } else { VISIBLE } };
+        }
+        let corner = own.iter().find_map(|w| tree.rect(w)).filter(|r| (r.x, r.y) == (0, 0));
+        match corner.and_then(|_| inner_corner(window.id)).filter(|c| *c != (0, 0)) {
             Some(offset) => Reading { offset, shown: SHOWING | VISIBLE },
             None => Reading { offset: (0, 0), shown: SHOWING },
         }
     }
 }
 
+/// AT-SPI counts positions from the screen (0) or from the window of the app (1).
+const FROM_WINDOW: u32 = 1;
 /// Bits of the AT-SPI state set.
 const VISIBLE: u64 = 1 << 30;
 const FOCUSED: u64 = 1 << 12;

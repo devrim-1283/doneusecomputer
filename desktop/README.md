@@ -67,4 +67,18 @@ The tests with real programs run on a virtual Linux desktop, so they do not touc
 docker build -f Dockerfile.test -t usecomputer-test . && docker run --rm --init -v "$PWD":/work usecomputer-test sh -c 'cargo build && tests/desktop.sh python3 tests/e2e.py /target/debug/usecomputer && tests/desktop.sh python3 tests/box.py /target/debug/usecomputer'
 ```
 
+### Wayland (Hyprland, in progress)
+
+A separate build runs on Hyprland instead of X11. The chat box is still an XWayland window there.
+
+```bash
+cargo build --release --features wayland
+```
+
+If Hyprland enforces permissions, allow that binary to use `screencopy`. The tests open a Hyprland window of their own inside your session:
+
+```bash
+tests/hyprland.sh target/release/usecomputer python3 tests/e2e.py target/release/usecomputer
+```
+
 GitHub Actions runs the same tests on Linux, and `tests/e2e.py` with Notepad and Calculator on Windows. It also installs, starts and removes every package. A tag such as `v0.3.0` attaches them to a release.
