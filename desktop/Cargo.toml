@@ -38,6 +38,12 @@ windows = { version = "0.62", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Mouse and keyboard for the tests in a Hyprland window. No package contains it.
+[[example]]
+name = "input"
+path = "tests/hyprland/input.rs"
+required-features = ["wayland"]
+
 [profile.release]
 lto = "thin"
 strip = true

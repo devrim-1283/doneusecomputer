@@ -1,8 +1,13 @@
 #!/bin/bash
 # Opens a Hyprland window inside the running Wayland session and runs a command in it: hyprland.sh <usecomputer binary> <command...>
 # It has its own D-Bus, input and permissions, so the tests do not touch the desktop around it.
+# hyprland/ has stand-ins for xdotool and import, so box.py runs unchanged. LAYOUT and SCALE set the keyboard and the screen.
 set -eu
 binary=$(realpath "$1"); shift
+export PATH=$(realpath "$(dirname "$0")/hyprland"):$PATH INPUT=${INPUT:-$(dirname "$binary")/examples/input} OTHER=${OTHER:-kitty}
+[ -x "$INPUT" ] || { echo "Build the mouse and keyboard of the tests first: cargo build --features wayland --target-dir target/wayland --example input"; exit 1; }
+# An AppImage runs from a folder with a new name each time.
+case $binary in *.AppImage) binary='/tmp/\\.mount_[^/]+/usr/bin/usecomputer-wayland';; esac
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cat > "$work/hyprland.lua" <<LUA
 hl.monitor({ output = "", mode = "preferred", position = "0x0", scale = "1" })

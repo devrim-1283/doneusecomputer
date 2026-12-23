@@ -1,0 +1,3 @@
+#!/bin/sh
+# Takes the picture of the screen that box.py asks ImageMagick for: import -window root <file|rgb:->
+if [ "$3" = rgb:- ]; then exec grim -t ppm -; else exec grim "$3"; fi
