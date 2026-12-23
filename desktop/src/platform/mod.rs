@@ -3,7 +3,7 @@ use crate::base::*;
 use crate::policy::normal_id;
 
 #[cfg(target_os = "linux")]
-#[path = "linux.rs"]
+#[path = "linux/mod.rs"]
 pub mod os;
 #[cfg(windows)]
 #[path = "windows.rs"]

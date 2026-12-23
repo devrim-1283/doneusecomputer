@@ -1,12 +1,12 @@
-//! Linux on X11: windows through EWMH, input through XTEST, the picture from the root window, controls through AT-SPI.
-use super::{App, Button, Element, Key, Modifier, Rect, Stroke, Window, same_app};
+//! X11: windows through EWMH, input through XTEST, the picture from the root window.
+use super::apps;
 use crate::base::*;
+use crate::platform::{Button, Key, Modifier, Rect, Stroke, Window};
 use crate::policy::normal_id;
 use image::RgbImage;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::ConnectionExt as _;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -24,7 +24,7 @@ static X11: OnceLock<Option<X>> = OnceLock::new();
 
 fn x() -> Option<&'static X> {
     X11.get_or_init(|| {
-        let (c, screen) = x11rb::connect(None).ok()?;
+        let (c, screen) = x11rb::connect(None).inspect_err(|e| debug!("x11", "no connection: {e}")).ok()?;
         let root = c.setup().roots[screen].root;
         Some(X { c, root, atoms: Mutex::default() })
     }).as_ref()
@@ -51,26 +51,10 @@ impl X {
     fn children(&self, window: u32) -> Vec<u32> { self.c.query_tree(window).ok().and_then(|r| r.reply().ok()).map_or(Vec::new(), |r| r.children) }
 }
 
-// MARK: Start
-
-pub fn start() {
-    // Many toolkits publish their controls only after someone asks for accessibility.
-    std::thread::spawn(|| {
-        let Ok(bus) = zbus::blocking::Connection::session() else { return };
-        if let Ok(status) = zbus::blocking::Proxy::new(&bus, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status") { let _ = status.set_property("IsEnabled", true); }
-    });
-}
-
 pub fn ready() -> Res<()> {
     let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") || std::env::var_os("WAYLAND_DISPLAY").is_some();
     if wayland { return Err("This is a Wayland session, which hides other apps from UseComputer. Log out and choose an X11 (Xorg) session on the login screen.".into()) }
     if x().is_some() { Ok(()) } else { Err("No X11 display was found. UseComputer needs a graphical X11 session.".into()) }
-}
-
-pub fn is_locked() -> bool {
-    let Ok(session) = std::env::var("XDG_SESSION_ID") else { return false };
-    let output = std::process::Command::new("loginctl").args(["show-session", &session, "-p", "LockedHint", "--value"]).output();
-    output.is_ok_and(|o| o.stdout.starts_with(b"yes"))
 }
 
 // MARK: Windows
@@ -123,17 +107,24 @@ fn identity(x: &X, client: u32, pid: u32) -> (Vec<String>, String) {
     ids.extend(program.filter(|p| !["python", "perl", "bash", "sh", "electron", "java", "node", "gjs"].iter().any(|i| p.starts_with(i))));
     ids.dedup();
     if ids.is_empty() { ids.push("unknown".into()) }
-    let known = best(entries(), |app| app.ids.iter().any(|id| ids.contains(id)), &ids);
-    let name = known.map(|e| e.app.name.clone()).or_else(|| class.split('\0').nth(1).filter(|c| !c.is_empty()).map(str::to_string)).unwrap_or_else(|| ids[0].clone());
+    let name = apps::shown_name(&ids).or_else(|| class.split('\0').nth(1).filter(|c| !c.is_empty()).map(str::to_string)).unwrap_or_else(|| ids[0].clone());
     (ids, name)
 }
 
 pub fn activate(window: &Window) {
     let Some(x) = x() else { return };
+    debug!("x11", "activating {:#x} {:?}", window.id, window.ids);
     x.ask_manager(window.id as u32, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
 }
 pub fn close(window: &Window) { if let Some(x) = x() { x.ask_manager(window.id as u32, "_NET_CLOSE_WINDOW", [0, 2, 0, 0, 0]) } }
-pub fn kill(pid: u32) { if pid > 1 { unsafe { libc::kill(pid as i32, libc::SIGKILL); } } }
+/// Where the visible part of an app's own window starts, without the shadow it draws around itself.
+pub fn inner_corner(client: u32) -> Option<(i32, i32)> {
+    let x = x()?;
+    let place = x.c.translate_coordinates(client, x.root, 0, 0).ok()?.reply().ok()?;
+    let shadow = x.numbers(client, "_GTK_FRAME_EXTENTS");
+    let part = |index: usize| shadow.get(index).map_or(0, |s| *s as i32);
+    Some((place.dst_x as i32 + part(0), place.dst_y as i32 + part(2)))
+}
 
 // MARK: Our own box
 
@@ -215,13 +206,18 @@ pub fn displays() -> Vec<Rect> {
 /// pictures, else the part stays gray.
 pub fn capture(area: Rect, own: Option<Rect>) -> Res<RgbImage> {
     let x = x().ok_or("No X11 display was found.")?;
+    let started = Instant::now();
     let mut picture = grab(x, x.root, area).ok_or("The screen could not be read.")?;
+    debug!("x11", "captured {area:?} in {:?}, box at {own:?}", started.elapsed());
     let Some(own) = own else { return Ok(picture) };
     paint(&mut picture, area, own, None);
     for window in windows().iter().rev().filter(|w| !w.own) {
         let Some(part) = window.rect.overlap(&own) else { continue };
         let inside = Rect { x: part.x - window.rect.x, y: part.y - window.rect.y, ..part };
-        if let Some(pixels) = window_picture(x, window.id as u32, inside) { paint(&mut picture, area, part, Some(&pixels)) }
+        match window_picture(x, window.id as u32, inside) {
+            Some(pixels) => paint(&mut picture, area, part, Some(&pixels)),
+            None => debug!("x11", "no picture of window {:#x} beneath the box, is a compositor running?", window.id),
+        }
     }
     Ok(picture)
 }
@@ -330,6 +326,7 @@ pub fn type_text(text: &str, check: impl Fn(usize) -> Res<()>) -> Res<()> {
         let mut end = done;
         while end < typed.len() && reachable(&keyboard, typed[end], &spare, &mut borrowed) { end += 1 }
         if end == done { return Err(format!("\"{}\" cannot be typed on this keyboard.", typed[done])) }
+        debug!("x11", "typing {} characters, {} of them on borrowed keys", end - done, borrowed.len());
         lend(x, &keyboard, &borrowed, true);
         let result: Res<()> = (done..end).try_for_each(|index| { check(index)?; tap(&keyboard, typed[index], &borrowed); Ok(()) });
         lend(x, &keyboard, &borrowed, false);
@@ -389,200 +386,17 @@ pub fn watch_escape(stop: impl Fn() + Send + 'static) {
         let mask = xinput::EventMask { deviceid: xinput::Device::ALL_MASTER.into(), mask: vec![xinput::XIEventMask::RAW_KEY_PRESS] };
         if c.xinput_xi_select_events(root, &[mask]).is_err() || c.flush().is_err() { return }
         let escape = Keyboard::read(&X { c: match x11rb::connect(None) { Ok((c, _)) => c, Err(_) => return }, root, atoms: Mutex::default() }).and_then(|k| k.find(&[named_symbol("esc")])).map_or(9, |(k, _)| k);
+        debug!("x11", "watching Esc on key code {escape}, ignoring devices {tester:?}");
         while let Ok(event) = c.wait_for_event() {
-            if let Event::XinputRawKeyPress(key) = event { if key.detail == escape as u32 && !tester.contains(&key.sourceid) { stop() } }
+            if let Event::XinputRawKeyPress(key) = event { if key.detail == escape as u32 && !tester.contains(&key.sourceid) { debug!("x11", "Esc on device {}", key.sourceid); stop() } }
         }
+        debug!("x11", "lost the connection that watches Esc");
     });
-}
-
-// MARK: Installed apps
-
-struct Entry { app: App, terminal: bool }
-
-fn entries() -> &'static Vec<Entry> {
-    static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(read_entries);
-    &ENTRIES
-}
-fn read_entries() -> Vec<Entry> {
-    let shared = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    let mut folders = vec![user_home().join(".local/share"), PathBuf::from("/var/lib/flatpak/exports/share"), user_home().join(".local/share/flatpak/exports/share"), PathBuf::from("/var/lib/snapd/desktop")];
-    folders.extend(shared.split(':').map(PathBuf::from));
-    let mut seen = HashSet::new();
-    let files = folders.iter().flat_map(|f| std::fs::read_dir(f.join("applications")).into_iter().flatten().flatten());
-    files.map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop") && seen.insert(p.file_name().map(|n| n.to_owned())))
-        .filter_map(|path| read_entry(&path)).collect()
-}
-fn read_entry(path: &Path) -> Option<Entry> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let fields: HashMap<&str, &str> = text.lines().skip_while(|l| l.trim() != "[Desktop Entry]").skip(1).take_while(|l| !l.starts_with('['))
-        .filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())).collect();
-    if fields.get("NoDisplay") == Some(&"true") || fields.get("Hidden") == Some(&"true") { return None }
-    let launch = fields.get("Exec")?.to_string();
-    let program = launch.split_whitespace().find(|w| !w.contains('=') && *w != "env")?.trim_matches('"');
-    let language = std::env::var("LANG").unwrap_or_default();
-    let localized = format!("Name[{}]", language.split(['_', '.']).next().unwrap_or(""));
-    let name = fields.get(localized.as_str()).or(fields.get("Name"))?.to_string();
-    let mut ids = vec![normal_id(&path.file_stem()?.to_string_lossy())];
-    ids.extend(fields.get("StartupWMClass").map(|c| normal_id(c)));
-    ids.extend(Path::new(program).file_name().map(|n| normal_id(&n.to_string_lossy())).filter(|p| !["flatpak", "snap", "sh", "bash", "python3"].contains(&p.as_str())));
-    ids.dedup();
-    if let Some(plain) = fields.get("Name").filter(|n| **n != name) { ids.push(normal_id(plain)) }
-    Some(Entry { app: App { ids, name, launch }, terminal: fields.get("Terminal") == Some(&"true") })
-}
-
-pub fn find_app(name: &str) -> Option<App> {
-    let entries = read_entries();
-    if let Some(entry) = best(&entries, |app| same_app(&app.ids, &app.name, name), &[normal_id(name)]) { return Some(entry.with_terminal()) }
-    let path = std::env::var_os("PATH")?;
-    let program = std::env::split_paths(&path).map(|f| f.join(name)).find(|p| !name.contains('/') && p.is_file())?;
-    Some(App { ids: vec![normal_id(name)], name: name.into(), launch: format!("\"{}\"", program.display()) })
-}
-/// One program can have several entries, for example one for its settings. The one named after it, then the plainest, wins.
-fn best<'a>(entries: &'a [Entry], fits: impl Fn(&App) -> bool, wanted: &[String]) -> Option<&'a Entry> {
-    entries.iter().filter(|e| fits(&e.app)).min_by_key(|e| (!wanted.contains(&e.app.ids[0]), e.app.launch.len()))
-}
-impl Entry {
-    fn with_terminal(&self) -> App {
-        let launch = if self.terminal { format!("x-terminal-emulator -e {}", self.app.launch) } else { self.app.launch.clone() };
-        App { launch, ..self.app.clone() }
-    }
-}
-
-pub fn launch(app: &App, target: Option<&str>) -> Res<()> {
-    let mut words = split_command(&app.launch);
-    let takes_file = words.iter().any(|w| ["%f", "%F", "%u", "%U"].contains(&w.as_str()));
-    words = words.into_iter().filter_map(|word| match word.as_str() {
-        "%f" | "%F" | "%u" | "%U" => target.map(str::to_string),
-        w if w.starts_with('%') => None,
-        _ => Some(word),
-    }).collect();
-    if let (Some(target), false) = (target, takes_file) { words.push(target.into()) }
-    let (program, arguments) = words.split_first().ok_or("That app has no start command.")?;
-    let mut command = std::process::Command::new(program);
-    command.args(arguments).current_dir(user_home()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    let mut child = crate::shell::quiet(&mut command).spawn().map_err(|e| format!("{} did not start: {e}", app.name))?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-/// Splits like a shell, with double quotes and backslashes only, as the desktop entry format says.
-fn split_command(text: &str) -> Vec<String> {
-    let (mut words, mut word, mut quoted) = (Vec::new(), None::<String>, false);
-    let mut characters = text.chars();
-    while let Some(c) = characters.next() {
-        if c.is_whitespace() && !quoted { words.extend(word.take()); continue }
-        let word = word.get_or_insert_default();
-        match c { '"' => quoted = !quoted, '\\' => word.extend(characters.next()), c => word.push(c) }
-    }
-    words.extend(word);
-    words
-}
-
-// MARK: Controls
-
-/// A node of the accessibility tree: the bus name of its app and its path.
-type Node = (String, zbus::zvariant::OwnedObjectPath);
-const NODE: &str = "org.a11y.atspi.Accessible";
-
-struct Tree { bus: zbus::blocking::Connection }
-impl Tree {
-    fn open() -> Option<Tree> {
-        let session = zbus::blocking::Connection::session().ok()?;
-        let address: String = session.call_method(Some("org.a11y.Bus"), "/org/a11y/bus", Some("org.a11y.Bus"), "GetAddress", &()).ok()?.body().deserialize().ok()?;
-        let bus = zbus::blocking::connection::Builder::address(address.as_str()).ok()?.method_timeout(Duration::from_secs(1)).build().ok()?;
-        Some(Tree { bus })
-    }
-    fn call<T: serde_free::Reply>(&self, node: &Node, interface: &str, method: &str) -> Option<T> { T::read(self.bus.call_method(Some(node.0.as_str()), &node.1, Some(interface), method, &()).ok()?) }
-    fn children(&self, node: &Node) -> Vec<Node> { self.call(node, NODE, "GetChildren").unwrap_or_default() }
-    fn text(&self, node: &Node, property: &str) -> String {
-        zbus::blocking::Proxy::new(&self.bus, node.0.as_str(), &node.1, NODE).ok().and_then(|p| p.get_property::<String>(property).ok()).unwrap_or_default()
-    }
-    fn app(&self, pid: u32) -> Option<Node> {
-        let root = ("org.a11y.atspi.Registry".to_string(), zbus::zvariant::OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root").ok()?);
-        self.children(&root).into_iter().find(|app| {
-            let answer = self.bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetConnectionUnixProcessID", &app.0);
-            answer.ok().and_then(|a| a.body().deserialize::<u32>().ok()) == Some(pid)
-        })
-    }
-    fn states(&self, node: &Node) -> u64 { self.call::<Vec<u32>>(node, NODE, "GetState").map_or(0, |s| s.iter().take(2).enumerate().map(|(i, part)| (*part as u64) << (32 * i)).sum()) }
-    fn rect(&self, node: &Node) -> Option<Rect> {
-        let answer = self.bus.call_method(Some(node.0.as_str()), &node.1, Some("org.a11y.atspi.Component"), "GetExtents", &0u32).ok()?;
-        let (x, y, w, h) = answer.body().deserialize::<(i32, i32, i32, i32)>().ok()?;
-        (w > 1 && h > 1).then_some(Rect { x, y, w, h })
-    }
-    fn value(&self, node: &Node) -> String {
-        let answer = self.bus.call_method(Some(node.0.as_str()), &node.1, Some("org.a11y.atspi.Text"), "GetText", &(0i32, 300i32)).ok();
-        answer.and_then(|a| a.body().deserialize::<String>().ok()).unwrap_or_default()
-    }
-    fn describe(&self, node: &Node, reading: &Reading) -> Option<Element> {
-        let states = self.states(node);
-        if states & reading.shown == 0 { return None }
-        let rect = self.rect(node).map(|r| Rect { x: r.x + reading.offset.0, y: r.y + reading.offset.1, ..r })?;
-        let role = self.call::<String>(node, NODE, "GetRoleName").unwrap_or_default();
-        let value = if role == "password text" { "<hidden>".into() } else { self.value(node) };
-        let label = Some(self.text(node, "Name")).filter(|n| !n.is_empty()).unwrap_or_else(|| self.text(node, "Description"));
-        if label.is_empty() && value.is_empty() { return None }
-        Some(Element { role, label: first(&label, 200), value: if value == label { String::new() } else { first(&value, 300) }, rect, focused: states & FOCUSED != 0 })
-    }
-}
-/// How an app reports its controls.
-struct Reading { offset: (i32, i32), shown: u64 }
-impl Reading {
-    /// GTK 4 counts from the corner of its own window and never says that a control is showing, only that it is visible.
-    fn of(tree: &Tree, app: &Node, window: &Window) -> Reading {
-        let corner = tree.children(app).iter().find_map(|w| tree.rect(w)).filter(|r| (r.x, r.y) == (0, 0));
-        match corner.and_then(|_| inner_corner(window.id as u32)).filter(|c| *c != (0, 0)) {
-            Some(offset) => Reading { offset, shown: SHOWING | VISIBLE },
-            None => Reading { offset: (0, 0), shown: SHOWING },
-        }
-    }
-}
-/// Where the visible part of an app's own window starts, without the shadow it draws around itself.
-fn inner_corner(client: u32) -> Option<(i32, i32)> {
-    let x = x()?;
-    let place = x.c.translate_coordinates(client, x.root, 0, 0).ok()?.reply().ok()?;
-    let shadow = x.numbers(client, "_GTK_FRAME_EXTENTS");
-    let part = |index: usize| shadow.get(index).map_or(0, |s| *s as i32);
-    Some((place.dst_x as i32 + part(0), place.dst_y as i32 + part(2)))
-}
-
-/// Bits of the AT-SPI state set.
-const VISIBLE: u64 = 1 << 30;
-const FOCUSED: u64 = 1 << 12;
-const SHOWING: u64 = 1 << 25;
-
-mod serde_free {
-    /// The three kinds of answers the tree gives.
-    pub trait Reply: Sized { fn read(message: zbus::Message) -> Option<Self>; }
-    impl Reply for String { fn read(m: zbus::Message) -> Option<Self> { m.body().deserialize().ok() } }
-    impl Reply for Vec<u32> { fn read(m: zbus::Message) -> Option<Self> { m.body().deserialize().ok() } }
-    impl Reply for Vec<super::Node> { fn read(m: zbus::Message) -> Option<Self> { m.body().deserialize().ok() } }
-}
-
-pub fn read_ui(window: &Window, query: Option<&str>, limit: usize) -> Res<Vec<Element>> {
-    let tree = Tree::open().ok_or("This desktop has no accessibility service (AT-SPI). Use the screenshot.")?;
-    let Some(app) = tree.app(window.pid) else { return Ok(Vec::new()) };
-    let reading = Reading::of(&tree, &app, window);
-    let end = Instant::now() + Duration::from_secs(4);
-    let (mut waiting, mut found) = (VecDeque::from([app]), Vec::new());
-    while let Some(node) = waiting.pop_front() {
-        if found.len() >= limit || Instant::now() > end { break }
-        found.extend(tree.describe(&node, &reading).filter(|e| e.fits(query)));
-        waiting.extend(tree.children(&node));
-    }
-    Ok(found)
-}
-
-/// Best effort: only apps that publish their controls can tell.
-pub fn password_focused(window: &Window) -> bool {
-    read_ui(window, Some("password text"), 200).is_ok_and(|list| list.iter().any(|e| e.focused && e.role == "password text"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn splits_start_commands() {
-        assert_eq!(split_command(r#"env A=1 "/opt/My App/run" --name "" %U"#), ["env", "A=1", "/opt/My App/run", "--name", "", "%U"]);
-    }
     #[test] fn knows_key_symbols() {
         assert_eq!((named_symbol("f1"), named_symbol("f12"), named_symbol("esc")), (0xffbe, 0xffc9, 0xff1b));
         assert_eq!((symbols('a'), symbols('ş'), symbols('€')), (vec![0x61], vec![0x1ba, 0x0100_015f], vec![0x0100_20ac]));
