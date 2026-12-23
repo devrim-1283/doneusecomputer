@@ -69,7 +69,7 @@ docker build -f Dockerfile.test -t usecomputer-test . && docker run --rm --init 
 
 ### Wayland (Hyprland, in progress)
 
-A separate build runs on Hyprland instead of X11. The chat box is still an XWayland window there.
+A separate build runs on Hyprland instead of X11. The chat box is a layer surface there, like a panel, and needs neither XWayland nor a graphics driver.
 
 ```bash
 cargo build --release --features wayland

@@ -73,6 +73,9 @@ pub fn active_window() -> Option<u64> {
     x.numbers(x.root, "_NET_ACTIVE_WINDOW").first().filter(|id| **id != 0).map(|id| *id as u64)
 }
 
+/// The active window is the box itself then, so nobody knows.
+pub fn behind_box() -> Option<u64> { None }
+
 /// Visible windows from front to back, menus and tooltips included.
 pub fn windows() -> Vec<Window> {
     let Some(x) = x() else { return Vec::new() };

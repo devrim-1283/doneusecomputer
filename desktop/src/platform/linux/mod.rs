@@ -15,6 +15,10 @@ mod hyprland;
 #[cfg(feature = "wayland")]
 mod keymap;
 #[cfg(feature = "wayland")]
+mod layer;
+#[cfg(feature = "wayland")]
+mod raster;
+#[cfg(feature = "wayland")]
 mod wayland;
 #[cfg(not(feature = "wayland"))]
 mod x11;
@@ -34,7 +38,9 @@ use std::sync::LazyLock;
 
 pub use apps::{find_app, launch};
 pub use atspi::{password_focused, read_ui};
-pub use display::{activate, active_window, button, capture, close, displays, hold, idle_seconds, is_clear, is_locked, keep_above, move_pointer, pass_through,
+#[cfg(feature = "wayland")]
+pub use display::run_box;
+pub use display::{activate, active_window, behind_box, button, capture, close, displays, hold, idle_seconds, is_clear, is_locked, keep_above, move_pointer, pass_through,
                   press, ready, show_box, type_text, watch_escape, wheel, windows};
 
 pub fn start() {

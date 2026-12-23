@@ -4,13 +4,15 @@ use super::keysyms::symbols;
 use crate::base::*;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
-use xkbcommon_dl::{xkb_context_flags, xkb_keymap, xkb_keymap_compile_flags, xkb_keymap_format, xkb_rule_names, xkbcommon_option};
+use xkbcommon_dl::{xkb_compose_compile_flags, xkb_compose_feed_result, xkb_compose_state, xkb_compose_state_flags, xkb_compose_status, xkb_context_flags, xkb_keymap,
+                   xkb_keymap_compile_flags, xkb_keymap_format, xkb_rule_names, xkb_state, xkb_state_component, xkbcommon_compose_option, xkbcommon_option};
 
 /// xkb counts keys from 8, the kernel and Wayland from 0. Everything outside this file uses the numbers of the kernel.
 const OFFSET: u32 = 8;
 pub const RETURN: u32 = 28;
 pub const TAB: u32 = 15;
-/// Only keys that carry a character on a real keyboard. Browsers treat some of the others specially whatever they type.
+/// Only keys that carry a character on a real keyboard. Browsers treat some of the others specially
+/// whatever they type, and Hyprland finds its own shortcuts, Esc among them, by the place of the key.
 fn printing() -> impl Iterator<Item = u32> { (2..=13).chain(16..=27).chain(30..=41).chain(43..=53) }
 
 /// A compiled layout: its text for the compositor, and for every key its symbols without and with Shift.
@@ -74,6 +76,84 @@ pub fn for_text(text: &[char]) -> Res<(String, HashMap<char, u32>, usize)> {
     Ok((map, keys, covered))
 }
 
+/// Reads what the user types into the chat box, dead keys included. The compositor sends the keymap and key numbers only.
+pub struct Reader { state: *mut xkb_state, map: *mut xkb_keymap, compose: *mut xkb_compose_state }
+/// A key press: its symbol, the text it types, and whether it repeats while held.
+pub struct Pressed { pub symbol: u32, pub text: String, pub repeats: bool }
+
+impl Reader {
+    pub fn new(keymap: &[u8]) -> Option<Reader> {
+        let xkb = xkbcommon_option()?;
+        let keymap = CString::new(keymap.split(|b| *b == 0).next()?).ok()?;
+        // SAFETY: every pointer is checked before use. State and keymap are released in `drop`, the rest here.
+        unsafe {
+            let context = (xkb.xkb_context_new)(xkb_context_flags::XKB_CONTEXT_NO_FLAGS);
+            if context.is_null() { return None }
+            let map = (xkb.xkb_keymap_new_from_string)(context, keymap.as_ptr(), xkb_keymap_format::XKB_KEYMAP_FORMAT_TEXT_V1, xkb_keymap_compile_flags::XKB_KEYMAP_COMPILE_NO_FLAGS);
+            let mut compose = std::ptr::null_mut();
+            if let Some(xkb) = xkbcommon_compose_option() {
+                let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().filter_map(|n| std::env::var(n).ok()).find(|v| !v.is_empty()).unwrap_or_else(|| "C".into());
+                let locale = CString::new(locale).unwrap_or_default();
+                let table = (xkb.xkb_compose_table_new_from_locale)(context, locale.as_ptr(), xkb_compose_compile_flags::XKB_COMPOSE_COMPILE_NO_FLAGS);
+                if !table.is_null() {
+                    compose = (xkb.xkb_compose_state_new)(table, xkb_compose_state_flags::XKB_COMPOSE_STATE_NO_FLAGS);
+                    (xkb.xkb_compose_table_unref)(table);
+                }
+            }
+            (xkb.xkb_context_unref)(context);
+            let state = if map.is_null() { std::ptr::null_mut() } else { (xkb.xkb_state_new)(map) };
+            let reader = Reader { state, map, compose };
+            (!state.is_null()).then_some(reader)
+        }
+    }
+    pub fn modifiers(&mut self, held: u32, latched: u32, locked: u32, layout: u32) {
+        // SAFETY: `state` is valid as long as `self` is.
+        if let Some(xkb) = xkbcommon_option() { unsafe { (xkb.xkb_state_update_mask)(self.state, held, latched, locked, 0, 0, layout); } }
+    }
+    pub fn is_held(&self, modifier: &CStr) -> bool {
+        // SAFETY: as above, and the name is a C string.
+        xkbcommon_option().is_some_and(|xkb| unsafe { (xkb.xkb_state_mod_name_is_active)(self.state, modifier.as_ptr(), xkb_state_component::XKB_STATE_MODS_EFFECTIVE) == 1 })
+    }
+    pub fn symbol(&self, key: u32) -> u32 {
+        // SAFETY: as above.
+        xkbcommon_option().map_or(0, |xkb| unsafe { (xkb.xkb_state_key_get_one_sym)(self.state, key + OFFSET) })
+    }
+    pub fn press(&mut self, key: u32) -> Pressed {
+        let symbol = self.symbol(key);
+        let Some(xkb) = xkbcommon_option() else { return Pressed { symbol, text: String::new(), repeats: false } };
+        // SAFETY: both functions write at most the given size and end the text with a zero.
+        let read = |fill: &dyn Fn(*mut std::ffi::c_char, usize) -> i32| {
+            let mut bytes = [0u8; 64];
+            fill(bytes.as_mut_ptr().cast(), bytes.len());
+            CStr::from_bytes_until_nul(&bytes).map_or(String::new(), |t| t.to_string_lossy().into_owned())
+        };
+        let mut text = read(&|to, size| unsafe { (xkb.xkb_state_key_get_utf8)(self.state, key + OFFSET, to, size) });
+        if let Some(compose) = xkbcommon_compose_option().filter(|_| !self.compose.is_null()) {
+            // SAFETY: `compose` was checked and is valid as long as `self` is.
+            let status = unsafe {
+                if (compose.xkb_compose_state_feed)(self.compose, symbol) == xkb_compose_feed_result::XKB_COMPOSE_FEED_ACCEPTED { (compose.xkb_compose_state_get_status)(self.compose) }
+                else { xkb_compose_status::XKB_COMPOSE_NOTHING }
+            };
+            match status {
+                xkb_compose_status::XKB_COMPOSE_COMPOSED => text = read(&|to, size| unsafe { (compose.xkb_compose_state_get_utf8)(self.compose, to, size) }),
+                xkb_compose_status::XKB_COMPOSE_COMPOSING | xkb_compose_status::XKB_COMPOSE_CANCELLED => text.clear(),
+                xkb_compose_status::XKB_COMPOSE_NOTHING => {}
+            }
+        }
+        text.retain(|c| !c.is_control());
+        Pressed { symbol, text, repeats: unsafe { (xkb.xkb_keymap_key_repeats)(self.map, key + OFFSET) == 1 } }
+    }
+}
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // SAFETY: nobody else holds these pointers, and xkbcommon accepts null for the first two.
+        unsafe {
+            if let Some(xkb) = xkbcommon_option() { (xkb.xkb_state_unref)(self.state); (xkb.xkb_keymap_unref)(self.map) }
+            if let Some(compose) = xkbcommon_compose_option().filter(|_| !self.compose.is_null()) { (compose.xkb_compose_state_unref)(self.compose) }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +181,16 @@ mod tests {
         // The Turkish layout has "i" where the American one has the apostrophe.
         assert_eq!((tr.find(&symbols('i')), tr.find(&symbols('ş')), tr.find(&symbols('你'))), (Some((40, false)), Some((39, false)), None));
         assert!(layout("no-such-layout").is_err() && us.text.starts_with("xkb_keymap"));
+    }
+    #[test] fn reads_what_the_user_types() {
+        let Ok(tr) = Layout::compile(&["tr", "", "", "", ""].map(String::from)) else { return eprintln!("skipped: no keyboard layouts here") };
+        let mut reader = Reader::new(tr.text.as_bytes()).unwrap();
+        let (sh, _) = tr.find(&symbols('ş')).unwrap();
+        assert_eq!((reader.press(sh).text, reader.is_held(c"Shift")), ("ş".into(), false));
+        reader.modifiers(1, 0, 0, 0);
+        assert_eq!((reader.press(sh).text, reader.is_held(c"Shift")), ("Ş".into(), true));
+        reader.modifiers(4, 0, 0, 0);
+        assert!(reader.is_held(c"Control") && reader.press(30).text.is_empty());
+        assert!(Reader::new(b"nonsense").is_none());
     }
 }
