@@ -98,7 +98,8 @@ impl eframe::App for ChatBox {
         let area = egui::Area::new(egui::Id::unique("box")).fixed_pos([0.0, 0.0]).show(&ctx, |ui| {
             frame.show(ui, |ui| { ui.set_width(width - 30.0); self.header(ui, &shown); if !shown.small { self.content(ui, &shown) } })
         });
-        if ui.input(|i| i.pointer.primary_pressed()) && area.response.contains_pointer() && !ctx.egui_wants_pointer_input() { ctx.send_viewport_cmd(ViewportCommand::StartDrag) }
+        // Only where nothing else takes the press. The area itself always does, so egui counts as using the mouse in any case.
+        if ui.input(|i| i.pointer.primary_pressed()) && area.response.is_pointer_button_down_on() { ctx.send_viewport_cmd(ViewportCommand::StartDrag) }
         let card = self.peek_card(&ctx, width);
         self.place(&ctx, Vec2::new(width, area.response.rect.height().max(card).ceil()));
         // Clocks and the 150-second window of an outside session move without any event.
