@@ -89,7 +89,7 @@ struct Box {
     size: (i32, i32), asked: (i32, i32), right: i32, top: i32, scale: f32, passes: bool,
     /// Between a commit and the moment the screen shows it. Nothing is drawn or moved then.
     busy: bool, dirty: bool,
-    events: Vec<Event>, mouse: Pos2, modifiers: egui::Modifiers, grab: Option<Grab>, held: bool,
+    events: Vec<Event>, mouse: Pos2, modifiers: egui::Modifiers, grab: Option<Grab>, press: Option<Pos2>,
     pointer: WlPointer, cursor: Option<WpCursorShapeDeviceV1>, entered: u32, icon: egui::CursorIcon,
     keyboard: WlKeyboard, reader: Option<keymap::Reader>, repeat: Option<Repeat>, rate: (u32, u32),
     offer: Option<(ZwlrDataControlOfferV1, Vec<String>)>, copied: Option<(ZwlrDataControlSourceV1, Arc<String>)>,
@@ -115,7 +115,7 @@ pub fn run(ctx: &egui::Context, mut draw: impl FnMut(&mut egui::Ui)) -> Res<()> 
     let keyboard = tools.seat.get_keyboard(&handle, ());
     let cursor = tools.cursors.as_ref().map(|m| m.get_pointer(&pointer, &handle, ()));
     let mut state = Box { tools, surface: None, closed: false, size: FIRST_SIZE, asked: FIRST_SIZE, right: MARGIN, top: MARGIN, scale: 1.0, passes: false, busy: false, dirty: true,
-        events: Vec::new(), mouse: Pos2::ZERO, modifiers: Default::default(), grab: None, held: false, pointer, cursor, entered: 0, icon: egui::CursorIcon::None,
+        events: Vec::new(), mouse: Pos2::ZERO, modifiers: Default::default(), grab: None, press: None, pointer, cursor, entered: 0, icon: egui::CursorIcon::None,
         keyboard, reader: None, repeat: None, rate: (25, 600), offer: None, copied: None };
 
     // SAFETY: a new descriptor that belongs to nobody else, checked before use.
@@ -184,7 +184,7 @@ impl Box {
     fn close(&mut self) {
         if let Some(surface) = self.surface.take() { surface.destroy() }
         self.lose_keyboard();
-        (self.grab, self.held) = (None, false);
+        (self.grab, self.press) = (None, None);
         self.events.push(Event::PointerGone);
     }
     fn obey(&mut self, order: Order, c: &Connection, handle: &QueueHandle<Box>) {
@@ -231,7 +231,7 @@ impl Box {
     fn frame(&mut self, ctx: &egui::Context, draw: &mut impl FnMut(&mut egui::Ui), painter: &mut raster::Painter, start: Instant, c: &Connection, handle: &QueueHandle<Box>) -> Res<()> {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(self.size.0 as f32, self.size.1 as f32))), time: Some(start.elapsed().as_secs_f64()),
-            events: std::mem::take(&mut self.events), focused: has_keyboard(), ..Default::default()
+            events: next_events(&mut self.events), focused: has_keyboard(), ..Default::default()
         };
         let window = input.viewports.entry(ViewportId::ROOT).or_default();
         window.native_pixels_per_point = Some(self.scale);
@@ -241,8 +241,7 @@ impl Box {
         for command in output.viewport_output.get_mut(&ViewportId::ROOT).map(|v| std::mem::take(&mut v.commands)).unwrap_or_default() {
             match command {
                 ViewportCommand::InnerSize(size) => self.asked = (size.x.ceil().max(1.0) as i32, size.y.ceil().max(1.0) as i32),
-                // A quick click may be over before its frame is drawn.
-                ViewportCommand::StartDrag if self.held => self.grab = self.grab(),
+                ViewportCommand::StartDrag => self.grab = self.grab(),
                 ViewportCommand::Close => self.closed = true,
                 _ => {}
             }
@@ -277,10 +276,12 @@ impl Box {
         Ok(())
     }
 
+    /// Counts from where the button went down. The mouse may be further by now, and a quick click is over already.
     fn grab(&self) -> Option<Grab> {
+        let press = self.press?;
         let own = hyprland::windows().into_iter().find(|w| w.own)?.rect;
         let screen = hyprland::monitors().into_iter().find(|m| m.rect.overlap(&own).is_some())?.rect;
-        Some(Grab { cursor: hyprland::cursor()?, right: self.right, top: self.top, screen: (screen.w, screen.h) })
+        Some(Grab { cursor: (own.x + press.x.round() as i32, own.y + press.y.round() as i32), right: self.right, top: self.top, screen: (screen.w, screen.h) })
     }
     fn drag(&mut self) {
         let Some((right, top)) = self.grab.as_ref().and_then(|g| Some(g.margins(hyprland::cursor()?, self.size))) else { return };
@@ -343,6 +344,12 @@ impl Box {
         let bytes = answer.recv_timeout(Duration::from_secs(1)).inspect_err(|_| debug!("layer", "the clipboard did not answer")).ok()?;
         Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
     }
+}
+/// The events of one frame. egui looks where the mouse is at the end of it, so a press must be the last thing in there:
+/// after a slow frame the mouse may have left the button, or the whole box, already.
+fn next_events(waiting: &mut Vec<Event>) -> Vec<Event> {
+    let end = waiting.iter().position(|e| matches!(e, Event::PointerButton { .. })).map_or(waiting.len(), |i| i + 1);
+    waiting.drain(..end).collect()
 }
 const TEXTS: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"];
 
@@ -432,7 +439,7 @@ impl Dispatch<WlPointer, ()> for Box {
             Mouse::Button { button, state: WEnum::Value(pressed), .. } => {
                 let button = match button { 0x110 => PointerButton::Primary, 0x111 => PointerButton::Secondary, 0x112 => PointerButton::Middle, _ => return };
                 let pressed = pressed == ButtonState::Pressed;
-                if button == PointerButton::Primary { state.held = pressed }
+                if button == PointerButton::Primary { state.press = pressed.then_some(state.mouse) }
                 if !pressed {
                     state.drag();
                     state.grab = None;
@@ -528,6 +535,11 @@ mod tests {
         assert_eq!((grab.margins((0, 0), (340, 176)), grab.margins((1439, 899), (340, 176))), ((1100, 0), (0, 724)));
         // Higher than the screen: the top stays visible.
         assert_eq!(grab.margins((1100, 500), (340, 1000)).1, 0);
+    }
+    #[test] fn a_press_ends_its_frame() {
+        let button = |pressed| Event::PointerButton { pos: pos2(90.0, 26.0), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut waiting = vec![Event::PointerMoved(pos2(90.0, 26.0)), button(true), Event::PointerMoved(pos2(70.0, -4.0)), button(false), Event::PointerGone];
+        assert_eq!([(); 4].map(|_| next_events(&mut waiting).len()), [2, 2, 1, 0]);
     }
     #[test] fn knows_the_keys_the_box_uses() {
         for (symbol, key) in [(0xff0d, egui::Key::Enter), (0xff09, egui::Key::Tab), (0xff52, egui::Key::ArrowUp), ('a' as u32, egui::Key::A), ('V' as u32, egui::Key::V), ('7' as u32, egui::Key::Num7)] {
