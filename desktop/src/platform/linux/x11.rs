@@ -1,8 +1,8 @@
 //! X11: windows through EWMH, input through XTEST, the picture from the root window.
-use super::apps;
+use super::keysyms::{modifier_symbol, named_symbol, symbols};
+use super::{apps, paint};
 use crate::base::*;
 use crate::platform::{Button, Key, Modifier, Rect, Stroke, Window};
-use crate::policy::normal_id;
 use image::RgbImage;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -51,10 +51,19 @@ impl X {
     fn children(&self, window: u32) -> Vec<u32> { self.c.query_tree(window).ok().and_then(|r| r.reply().ok()).map_or(Vec::new(), |r| r.children) }
 }
 
+/// An X11 connection needs nothing set up before the first call.
+pub fn start() {}
+
 pub fn ready() -> Res<()> {
     let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") || std::env::var_os("WAYLAND_DISPLAY").is_some();
     if wayland { return Err("This is a Wayland session, which hides other apps from UseComputer. Log out and choose an X11 (Xorg) session on the login screen.".into()) }
     if x().is_some() { Ok(()) } else { Err("No X11 display was found. UseComputer needs a graphical X11 session.".into()) }
+}
+
+pub fn is_locked() -> bool {
+    let Ok(session) = std::env::var("XDG_SESSION_ID") else { return false };
+    let output = std::process::Command::new("loginctl").args(["show-session", &session, "-p", "LockedHint", "--value"]).output();
+    output.is_ok_and(|o| o.stdout.starts_with(b"yes"))
 }
 
 // MARK: Windows
@@ -84,7 +93,10 @@ fn describe(x: &X, top: u32) -> Option<Window> {
     let own = pid == std::process::id();
     // Overlays of the desktop let every click through, so they own no part of the screen.
     if !own && lets_clicks_through(x, top) { return None }
-    let (ids, name) = identity(x, client, pid);
+    let class = x.text(client, "WM_CLASS").unwrap_or_default();
+    // The second name is the app's, the first one this window's.
+    let classes: Vec<String> = class.split('\0').filter(|c| !c.is_empty()).rev().map(str::to_string).collect();
+    let (ids, name) = apps::identify(&classes, pid);
     let title = x.text(client, "_NET_WM_NAME").or_else(|| x.text(client, "WM_NAME")).unwrap_or_default();
     Some(Window { id: client as u64, pid, ids, name, title, rect, own })
 }
@@ -99,27 +111,17 @@ fn lets_clicks_through(x: &X, window: u32) -> bool {
     x.c.shape_get_rectangles(window, shape::SK::INPUT).ok().and_then(|r| r.reply().ok()).is_some_and(|r| r.rectangles.is_empty())
 }
 
-/// The window class and the program behind it. Interpreters are left out, because they say nothing about the app.
-fn identity(x: &X, client: u32, pid: u32) -> (Vec<String>, String) {
-    let class = x.text(client, "WM_CLASS").unwrap_or_default();
-    let mut ids: Vec<String> = class.split('\0').filter(|c| !c.is_empty()).rev().map(normal_id).collect();
-    let program = std::fs::read_link(format!("/proc/{pid}/exe")).ok().and_then(|p| p.file_name().map(|n| normal_id(&n.to_string_lossy())));
-    ids.extend(program.filter(|p| !["python", "perl", "bash", "sh", "electron", "java", "node", "gjs"].iter().any(|i| p.starts_with(i))));
-    ids.dedup();
-    if ids.is_empty() { ids.push("unknown".into()) }
-    let name = apps::shown_name(&ids).or_else(|| class.split('\0').nth(1).filter(|c| !c.is_empty()).map(str::to_string)).unwrap_or_else(|| ids[0].clone());
-    (ids, name)
-}
-
 pub fn activate(window: &Window) {
     let Some(x) = x() else { return };
     debug!("x11", "activating {:#x} {:?}", window.id, window.ids);
     x.ask_manager(window.id as u32, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
 }
 pub fn close(window: &Window) { if let Some(x) = x() { x.ask_manager(window.id as u32, "_NET_CLOSE_WINDOW", [0, 2, 0, 0, 0]) } }
+/// For AT-SPI: from the screen.
+pub const COUNTS_FROM: u32 = 0;
 /// Where the visible part of an app's own window starts, without the shadow it draws around itself.
-pub fn inner_corner(client: u32) -> Option<(i32, i32)> {
-    let x = x()?;
+pub fn inner_corner(window: u64) -> Option<(i32, i32)> {
+    let (x, client) = (x()?, window as u32);
     let place = x.c.translate_coordinates(client, x.root, 0, 0).ok()?.reply().ok()?;
     let shadow = x.numbers(client, "_GTK_FRAME_EXTENTS");
     let part = |index: usize| shadow.get(index).map_or(0, |s| *s as i32);
@@ -221,13 +223,6 @@ pub fn capture(area: Rect, own: Option<Rect>) -> Res<RgbImage> {
     }
     Ok(picture)
 }
-fn paint(picture: &mut RgbImage, area: Rect, part: Rect, pixels: Option<&RgbImage>) {
-    let Some(shown) = part.overlap(&area) else { return };
-    for y in 0..shown.h { for x in 0..shown.w {
-        let color = pixels.map_or(image::Rgb([128, 128, 128]), |p| *p.get_pixel((shown.x - part.x + x) as u32, (shown.y - part.y + y) as u32));
-        picture.put_pixel((shown.x - area.x + x) as u32, (shown.y - area.y + y) as u32, color);
-    } }
-}
 fn window_picture(x: &X, client: u32, inside: Rect) -> Option<RgbImage> {
     let mut top = client;
     while let Some(tree) = x.c.query_tree(top).ok().and_then(|r| r.reply().ok()) { if tree.parent == x.root || tree.parent == 0 { break } top = tree.parent }
@@ -245,6 +240,9 @@ fn grab(x: &X, from: u32, area: Rect) -> Option<RgbImage> {
 }
 
 // MARK: Mouse and keyboard
+
+/// The stacking order of X11 is exact.
+pub fn is_clear(_: i32, _: i32) -> bool { true }
 
 fn fake(kind: u8, detail: u8, at: (i32, i32)) {
     let Some(x) = x() else { return };
@@ -280,20 +278,6 @@ impl Keyboard {
         self.symbols.chunks(self.per).enumerate().filter(|(_, symbols)| symbols.iter().all(|s| *s == 0)).map(|(row, _)| self.first + row as u8).collect()
     }
 }
-/// Layouts use old names for some letters and Unicode names for others.
-fn symbols(character: char) -> Vec<u32> {
-    let old = match character { 'ş' => 0x1ba, 'Ş' => 0x1aa, 'ğ' => 0x2bb, 'Ğ' => 0x2ab, 'ı' => 0x2b9, 'İ' => 0x2a9, _ => 0 };
-    let point = character as u32;
-    let modern = if (0x20..0x7f).contains(&point) || (0xa0..0x100).contains(&point) { point } else { 0x0100_0000 | point };
-    if old == 0 { vec![modern] } else { vec![old, modern] }
-}
-fn modifier_symbol(modifier: Modifier) -> u32 { match modifier { Modifier::Shift => 0xffe1, Modifier::Ctrl => 0xffe3, Modifier::Alt => 0xffe9, Modifier::Super => 0xffeb } }
-fn named_symbol(name: &str) -> u32 {
-    const NAMES: [(&str, u32); 15] = [("return", 0xff0d), ("tab", 0xff09), ("space", 0x20), ("backspace", 0xff08), ("delete", 0xffff), ("insert", 0xff63),
-        ("esc", 0xff1b), ("left", 0xff51), ("up", 0xff52), ("right", 0xff53), ("down", 0xff54), ("home", 0xff50), ("end", 0xff57), ("pageup", 0xff55), ("pagedown", 0xff56)];
-    NAMES.iter().find(|(n, _)| *n == name).map(|(_, s)| *s).unwrap_or_else(|| 0xffbd + name[1..].parse::<u32>().unwrap_or(1))
-}
-
 pub fn hold(modifier: Modifier, down: bool) {
     let key = x().and_then(Keyboard::read).and_then(|k| k.find(&[modifier_symbol(modifier)]));
     if let Some((key, _)) = key { code(key, down) }
@@ -392,13 +376,4 @@ pub fn watch_escape(stop: impl Fn() + Send + 'static) {
         }
         debug!("x11", "lost the connection that watches Esc");
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test] fn knows_key_symbols() {
-        assert_eq!((named_symbol("f1"), named_symbol("f12"), named_symbol("esc")), (0xffbe, 0xffc9, 0xff1b));
-        assert_eq!((symbols('a'), symbols('ş'), symbols('€')), (vec![0x61], vec![0x1ba, 0x0100_015f], vec![0x0100_20ac]));
-    }
 }

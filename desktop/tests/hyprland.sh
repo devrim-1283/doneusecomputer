@@ -1,0 +1,40 @@
+#!/bin/bash
+# Opens a Hyprland window inside the running Wayland session and runs a command in it: hyprland.sh <usecomputer binary> <command...>
+# It has its own D-Bus, input and permissions, so the tests do not touch the desktop around it.
+set -eu
+binary=$(realpath "$1"); shift
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+cat > "$work/hyprland.lua" <<LUA
+hl.monitor({ output = "", mode = "preferred", position = "0x0", scale = "1" })
+hl.config({
+  ecosystem = { enforce_permissions = true, no_update_news = true, no_donation_nag = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  input = { kb_layout = "${LAYOUT:-us}" },
+  animations = { enabled = false },
+})
+hl.permission({ binary = "$binary", type = "screencopy", mode = "allow" })
+LUA
+cat > "$work/run.sh" <<'RUN'
+# The first three keep it from replacing WAYLAND_DISPLAY and others in the systemd session of the user.
+env -u HYPRLAND_INSTANCE_SIGNATURE -u DISPLAY HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_TARGET=1 Hyprland -c "$1/hyprland.lua" >"$1/log" 2>&1 &
+compositor=$!
+trap 'kill $compositor 2>/dev/null; wait $compositor 2>/dev/null' EXIT
+shift
+for _ in $(seq 50); do
+    sleep 0.2
+    found=$(hyprctl instances -j | python3 -c 'import json, sys; print(*[i["instance"] + " " + i["wl_socket"] for i in json.load(sys.stdin) if i["pid"] == int(sys.argv[1])])' $compositor 2>/dev/null || true)
+    [ -n "$found" ] && break
+done
+[ -n "$found" ] || { echo "Hyprland did not start"; exit 1; }
+export HYPRLAND_INSTANCE_SIGNATURE=${found% *} WAYLAND_DISPLAY=${found#* } XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland NO_AT_BRIDGE=0
+sleep 1
+export DISPLAY=$(hyprctl repl 'return os.getenv("DISPLAY")' | tr -d '"')
+"$@"
+RUN
+# The programs under test save their settings below HOME.
+mkdir "$work/home"; mkdir -m 700 "$work/run"
+# A runtime folder of its own keeps the accessibility bus and the sockets apart. Only the outer display is passed in.
+# dbus-broker would start the accessibility registry through the systemd of the user, outside of this desktop.
+export ATSPI_DBUS_IMPLEMENTATION=dbus-daemon
+export WAYLAND_DISPLAY=$(realpath "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY") XDG_RUNTIME_DIR=$work/run
+HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" dbus-run-session -- bash "$work/run.sh" "$work" "$@"

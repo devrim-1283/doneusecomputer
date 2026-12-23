@@ -7,6 +7,10 @@ description = "Lets Claude use your Linux or Windows desktop: screen, mouse, key
 repository = "https://github.com/devrim-1283/doneusecomputer"
 publish = false
 
+[features]
+# Builds the Linux app for Wayland instead of X11.
+wayland = ["dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-hyprland", "dep:wayland-protocols-misc", "dep:wayland-protocols-wlr", "dep:xkbcommon-dl"]
+
 [dependencies]
 serde_json = "1"
 unicode-normalization = "0.1"
@@ -17,6 +21,12 @@ eframe = { version = "0.38", default-features = false, features = ["default_font
 x11rb = { version = "0.14", features = ["xtest", "randr", "shape", "composite", "screensaver", "xinput"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 libc = "0.2"
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols = { version = "0.32", features = ["client", "staging"], optional = true }
+wayland-protocols-hyprland = { version = "1", features = ["client"], optional = true }
+wayland-protocols-misc = { version = "0.3", features = ["client"], optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
+xkbcommon-dl = { version = "0.4", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # DirectX also works in remote sessions and virtual machines, where OpenGL is often missing.

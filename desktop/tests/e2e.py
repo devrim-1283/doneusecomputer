@@ -82,7 +82,9 @@ client.tool("key", app=calculator, keys="esc")
 spot = place(client, calculator, "7")
 if spot:
     client.tool("click", x=spot[0], y=spot[1])
-check("a click presses a button", spot and "7" in client.tool("ui_read", app=calculator, query="7")[1])
+read = client.tool("ui_read", app=calculator, query="7")[1]
+# On Linux the display is a text box. The button itself says 7 too, which proves nothing.
+check("a click presses a button", spot and ("7" in read if WINDOWS else any(line.rstrip().removesuffix(" [focused]").endswith("= 7") for line in read.splitlines())))
 
 # Guards.
 failed, text, _ = client.tool("type", app=editor, text="x", screenshot=False)
