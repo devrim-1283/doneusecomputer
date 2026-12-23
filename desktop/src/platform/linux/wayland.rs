@@ -1,7 +1,7 @@
 //! Wayland: the picture through screencopy, input through virtual devices, focus through foreign-toplevel. These are the
 //! protocols of wlroots, which Hyprland has too. What they leave open is in `hyprland`.
 use super::keysyms::{modifier_symbol, named_symbol, symbols};
-use super::{hyprland, keymap, paint};
+use super::{hyprland, keymap, layer, paint};
 use crate::base::*;
 use crate::platform::{Button, Key, Modifier, Rect, Stroke, Window};
 use image::{RgbImage, imageops};
@@ -77,7 +77,7 @@ fn wait_for(queue: &mut EventQueue<State>, state: &mut State, seconds: u64, done
     Ok(true)
 }
 /// Memory shared with the compositor, for pictures and keymaps.
-fn shared_memory(size: usize) -> Res<std::fs::File> {
+pub fn shared_memory(size: usize) -> Res<std::fs::File> {
     // SAFETY: the name is a valid C string, and the new descriptor belongs to nobody else.
     let fd = unsafe { libc::memfd_create(c"usecomputer".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 { return Err(std::io::Error::last_os_error().to_string()) }
@@ -114,11 +114,8 @@ delegate_noop!(State: ignore ZwlrForeignToplevelHandleV1);
 static ESCAPE: AtomicU8 = AtomicU8::new(0);
 
 pub fn start() {
-    // Before the box opens, else it is tiled first.
-    if hyprland::ready().is_ok() { hyprland::place_box(); }
     hyprland::on_reload(|| {
         debug!("hyprland", "the config was read again");
-        hyprland::place_box();
         ESCAPE.store(if hyprland::bind_escape() { 1 } else { 2 }, Ordering::Relaxed);
     });
     std::thread::spawn(|| if let Err(e) = watch_session() { debug!("wayland", "idle time and lock are unknown: {e}") });
@@ -134,7 +131,13 @@ pub fn ready() -> Res<()> {
 
 // MARK: Windows
 
-pub use super::hyprland::{active_window, is_clear, windows};
+pub use super::hyprland::{is_clear, windows};
+
+/// Hyprland goes on naming the last window while the box has the keyboard.
+pub fn active_window() -> Option<u64> {
+    if layer::has_keyboard() { windows().into_iter().find(|w| w.own).map(|w| w.id) } else { hyprland::active_window() }
+}
+pub fn behind_box() -> Option<u64> { hyprland::active_window() }
 
 /// Runs `action` on the handle of a window. The handles have no address of their own, so Hyprland is asked for each.
 fn with_handle(window: &Window, action: impl FnOnce(&ZwlrForeignToplevelHandleV1, &WlSeat)) -> Res<()> {
@@ -172,6 +175,7 @@ impl Dispatch<HyprlandToplevelWindowMappingHandleV1, usize> for State {
 
 pub fn activate(window: &Window) {
     debug!("wayland", "activating {:#x} {:?}", window.id, window.ids);
+    layer::give_up_keyboard();
     if let Err(e) = with_handle(window, |handle, seat| handle.activate(seat)) { debug!("wayland", "not activated: {e}") }
 }
 pub fn close(window: &Window) { if let Err(e) = with_handle(window, |handle, _| handle.close()) { debug!("wayland", "not closed: {e}") } }
@@ -183,23 +187,9 @@ pub fn inner_corner(id: u64) -> Option<(i32, i32)> { hyprland::windows().iter().
 
 // MARK: Our own box
 
-/// The box is an XWayland window for now. Hyprland gives it every click in its frame even if it asks for none, so it
-/// steps out of the way instead of letting clicks through.
-const AWAY: i32 = 20000;
-static PLACE: Mutex<Option<(i32, i32)>> = Mutex::new(None);
-
-fn step_aside(aside: bool) {
-    let Some(own) = windows().into_iter().find(|w| w.own) else { return };
-    let mut place = lock(&PLACE);
-    if aside {
-        if own.rect.x < AWAY { *place = Some((own.rect.x, own.rect.y)); hyprland::move_window(own.id, AWAY, AWAY) }
-    } else if let Some((x, y)) = place.take() { hyprland::move_window(own.id, x, y) }
-}
-pub fn show_box(visible: bool) { HIDDEN.store(!visible, Ordering::Relaxed); step_aside(!visible) }
-static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// The window rule does this.
+pub use super::layer::{pass_through, run as run_box, show as show_box};
+/// It is a layer above all windows.
 pub fn keep_above() {}
-pub fn pass_through(on: bool) { if !HIDDEN.load(Ordering::Relaxed) { step_aside(on) } }
 
 // MARK: Picture
 

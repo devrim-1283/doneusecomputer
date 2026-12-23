@@ -44,6 +44,7 @@ fn command(lua: &str, old: &[String]) -> bool {
 pub struct Monitor { pub name: String, pub rect: Rect, pub turned: bool }
 
 pub fn monitors() -> Vec<Monitor> { read_monitors(&json("monitors")) }
+pub fn cursor() -> Option<(i32, i32)> { let at = json("cursorpos"); at["x"].is_number().then(|| (whole(&at["x"]), whole(&at["y"]))) }
 fn whole(value: &Value) -> i32 { value.as_f64().unwrap_or(0.0).round() as i32 }
 fn read_monitors(answer: &Value) -> Vec<Monitor> {
     answer.as_array().into_iter().flatten().map(|m| {
@@ -135,17 +136,6 @@ pub fn bind_escape() -> bool {
     command(&format!("if usecomputer_esc then usecomputer_esc:remove() end usecomputer_esc = hl.bind('escape', hl.dsp.global('{target}'), \
         {{non_consuming=true, ignore_mods=true, locked=true, device={{inclusive=false, list={{'hl-virtual-keyboard-{}'}}}}}})", program.trim().to_lowercase()),
         &[format!("keyword bindnil , escape, global, {target}")])
-}
-
-// MARK: The chat box
-
-/// Without this Hyprland would tile the box and give it the keyboard.
-pub fn place_box() -> bool {
-    command("hl.window_rule({ name='usecomputer', match={class='^usecomputer$'}, float=true, pin=true, no_initial_focus=true, border_size=0, no_shadow=true, no_blur=true })",
-        &["float on", "pin on", "no_initial_focus on", "border_size 0", "no_shadow on", "no_blur on"].map(|rule| format!("keyword windowrule match:class ^usecomputer$, {rule}")))
-}
-pub fn move_window(id: u64, x: i32, y: i32) {
-    command(&format!("hl.dispatch(hl.dsp.window.move({{x={x}, y={y}, window='address:{id:#x}'}}))"), &[format!("dispatch movewindowpixel exact {x} {y},address:{id:#x}")]);
 }
 
 /// Runs `again` whenever Hyprland has read its config, because that drops everything set here.

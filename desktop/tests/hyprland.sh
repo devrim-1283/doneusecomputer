@@ -13,6 +13,7 @@ hl.config({
   animations = { enabled = false },
 })
 hl.permission({ binary = "$binary", type = "screencopy", mode = "allow" })
+hl.permission({ binary = "$(command -v grim || echo none)", type = "screencopy", mode = "allow" })
 LUA
 cat > "$work/run.sh" <<'RUN'
 # The first three keep it from replacing WAYLAND_DISPLAY and others in the systemd session of the user.
@@ -27,7 +28,13 @@ for _ in $(seq 50); do
 done
 [ -n "$found" ] || { echo "Hyprland did not start"; exit 1; }
 export HYPRLAND_INSTANCE_SIGNATURE=${found% *} WAYLAND_DISPLAY=${found#* } XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland NO_AT_BRIDGE=0
+# The outer window gets whatever size the desktop gives it. A screen without a window always has the same.
+hyprctl output create headless HEADLESS-1 >/dev/null
+hyprctl eval 'hl.monitor({ output = "WAYLAND-1", disabled = true })' >/dev/null
+hyprctl eval 'hl.monitor({ output = "HEADLESS-1", mode = "1440x900@60", position = "0x0", scale = "'"${SCALE:-1}"'" })' >/dev/null
 sleep 1
+# Its warnings about this unusual start would lie over the box.
+hyprctl dismissnotify >/dev/null
 export DISPLAY=$(hyprctl repl 'return os.getenv("DISPLAY")' | tr -d '"')
 "$@"
 RUN
