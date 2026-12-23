@@ -40,9 +40,23 @@ A newer version replaces the old one. Claude Code belongs to each user, so it is
 
 Remove UseComputer in the Windows settings, or with `sudo apt remove usecomputer`. Then run `claude mcp remove --scope user usecomputer`. Claude Code itself stays.
 
+### Wayland (experimental)
+
+There is a separate build for [Hyprland](https://hypr.land). Other Wayland desktops do not work yet, and there is no ARM package. It is in the pre-releases whose names start with `wayland-`, as an AppImage and as a `.tar.gz` with `install.sh`:
+
+```bash
+chmod +x usecomputer-wayland-experimental-*.AppImage && ./usecomputer-wayland-experimental-*.AppImage
+```
+
+It can stay next to the normal UseComputer: the program and its entry in Claude Code are called `usecomputer-wayland`. Rules, notes and the audit log are shared. Claude Code remembers where the AppImage is, so open it once more after you move it. To disconnect it, run `claude mcp remove --scope user usecomputer-wayland`.
+
+- **Without FUSE** an AppImage does not start. Set `APPIMAGE_EXTRACT_AND_RUN=1` or take the `.tar.gz`.
+- **If Hyprland enforces permissions**, allow `screencopy` for `~/.local/bin/usecomputer-wayland`. An AppImage runs from a new folder each time, which only the pattern `/tmp/\.mount_[^/]+/usr/bin/usecomputer-wayland` matches. Other programs could use such a path too, so the `.tar.gz` is the better choice there.
+- **Rotated screens** are refused, and the chat box cannot be dragged to another screen.
+
 ## What is different from the Mac
 
-- **Linux needs an X11 session.** Wayland hides other apps from every program, so UseComputer refuses to start work there and says so. Many login screens offer "Xorg" behind a gear icon. Recent GNOME and Fedora versions no longer ship an X11 session.
+- **Linux needs an X11 session**, except for the experimental build above. Wayland hides other apps from every program, so UseComputer refuses to start work there and says so. Many login screens offer "Xorg" behind a gear icon. Recent GNOME and Fedora versions no longer ship an X11 session.
 - **Linux without a compositor** cannot see beneath the chat box. That part of the screenshot is gray.
 - **Windows does not let normal programs click in windows that run as administrator**, or in the elevation dialog. You do those steps.
 - **A hidden chat box** comes back when you open UseComputer again. There is no tray icon.
@@ -67,18 +81,21 @@ The tests with real programs run on a virtual Linux desktop, so they do not touc
 docker build -f Dockerfile.test -t usecomputer-test . && docker run --rm --init -v "$PWD":/work usecomputer-test sh -c 'cargo build && tests/desktop.sh python3 tests/e2e.py /target/debug/usecomputer && tests/desktop.sh python3 tests/box.py /target/debug/usecomputer'
 ```
 
-### Wayland (Hyprland, in progress)
-
-A separate build runs on Hyprland instead of X11. The chat box is a layer surface there, like a panel, and needs neither XWayland nor a graphics driver.
-
-```bash
-cargo build --release --features wayland
-```
-
-If Hyprland enforces permissions, allow that binary to use `screencopy`. The tests open a Hyprland window of their own inside your session:
-
-```bash
-tests/hyprland.sh target/release/usecomputer python3 tests/e2e.py target/release/usecomputer
-```
-
 GitHub Actions runs the same tests on Linux, and `tests/e2e.py` with Notepad and Calculator on Windows. It also installs, starts and removes every package. A tag such as `v0.3.0` attaches them to a release.
+
+### Wayland build
+
+It has a target folder of its own, because it would replace the normal program otherwise:
+
+```bash
+cargo build --release --features wayland --target-dir target/wayland && packaging/wayland.sh && tests/wayland-package.sh
+```
+
+The tests with real programs open a Hyprland window of their own inside your Hyprland session. They need `kitty`, `mousepad`, `gnome-calculator`, `grim` and `wl-clipboard`, and do not run on GitHub Actions:
+
+```bash
+cargo build --features wayland --target-dir target/wayland && cargo build --features wayland --target-dir target/wayland --example input
+for test in e2e box wayland; do tests/hyprland.sh target/wayland/debug/usecomputer python3 tests/$test.py target/wayland/debug/usecomputer; done
+```
+
+`LAYOUT=tr` sets the keyboard and `SCALE=1.5` the scale of the screen.
