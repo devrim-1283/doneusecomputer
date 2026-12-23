@@ -59,6 +59,8 @@ Rules, notes and the audit log are in `~/.local/share/usecomputer` on Linux and 
 cargo test && cargo build --release
 ```
 
+`USECOMPUTER_DEBUG=1 usecomputer` prints what the Linux platform layer does to stderr: captures, focus, key borrowing, Esc. It leaves out typed text, window titles and opened files.
+
 The tests with real programs run on a virtual Linux desktop, so they do not touch yours:
 
 ```bash

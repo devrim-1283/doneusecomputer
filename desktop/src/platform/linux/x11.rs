@@ -6,6 +6,7 @@ use crate::policy::normal_id;
 use image::RgbImage;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::ConnectionExt as _;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -23,7 +24,7 @@ static X11: OnceLock<Option<X>> = OnceLock::new();
 
 fn x() -> Option<&'static X> {
     X11.get_or_init(|| {
-        let (c, screen) = x11rb::connect(None).ok()?;
+        let (c, screen) = x11rb::connect(None).inspect_err(|e| debug!("x11", "no connection: {e}")).ok()?;
         let root = c.setup().roots[screen].root;
         Some(X { c, root, atoms: Mutex::default() })
     }).as_ref()
@@ -112,6 +113,7 @@ fn identity(x: &X, client: u32, pid: u32) -> (Vec<String>, String) {
 
 pub fn activate(window: &Window) {
     let Some(x) = x() else { return };
+    debug!("x11", "activating {:#x} {:?}", window.id, window.ids);
     x.ask_manager(window.id as u32, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
 }
 pub fn close(window: &Window) { if let Some(x) = x() { x.ask_manager(window.id as u32, "_NET_CLOSE_WINDOW", [0, 2, 0, 0, 0]) } }
@@ -204,13 +206,18 @@ pub fn displays() -> Vec<Rect> {
 /// pictures, else the part stays gray.
 pub fn capture(area: Rect, own: Option<Rect>) -> Res<RgbImage> {
     let x = x().ok_or("No X11 display was found.")?;
+    let started = Instant::now();
     let mut picture = grab(x, x.root, area).ok_or("The screen could not be read.")?;
+    debug!("x11", "captured {area:?} in {:?}, box at {own:?}", started.elapsed());
     let Some(own) = own else { return Ok(picture) };
     paint(&mut picture, area, own, None);
     for window in windows().iter().rev().filter(|w| !w.own) {
         let Some(part) = window.rect.overlap(&own) else { continue };
         let inside = Rect { x: part.x - window.rect.x, y: part.y - window.rect.y, ..part };
-        if let Some(pixels) = window_picture(x, window.id as u32, inside) { paint(&mut picture, area, part, Some(&pixels)) }
+        match window_picture(x, window.id as u32, inside) {
+            Some(pixels) => paint(&mut picture, area, part, Some(&pixels)),
+            None => debug!("x11", "no picture of window {:#x} beneath the box, is a compositor running?", window.id),
+        }
     }
     Ok(picture)
 }
@@ -319,6 +326,7 @@ pub fn type_text(text: &str, check: impl Fn(usize) -> Res<()>) -> Res<()> {
         let mut end = done;
         while end < typed.len() && reachable(&keyboard, typed[end], &spare, &mut borrowed) { end += 1 }
         if end == done { return Err(format!("\"{}\" cannot be typed on this keyboard.", typed[done])) }
+        debug!("x11", "typing {} characters, {} of them on borrowed keys", end - done, borrowed.len());
         lend(x, &keyboard, &borrowed, true);
         let result: Res<()> = (done..end).try_for_each(|index| { check(index)?; tap(&keyboard, typed[index], &borrowed); Ok(()) });
         lend(x, &keyboard, &borrowed, false);
@@ -378,9 +386,11 @@ pub fn watch_escape(stop: impl Fn() + Send + 'static) {
         let mask = xinput::EventMask { deviceid: xinput::Device::ALL_MASTER.into(), mask: vec![xinput::XIEventMask::RAW_KEY_PRESS] };
         if c.xinput_xi_select_events(root, &[mask]).is_err() || c.flush().is_err() { return }
         let escape = Keyboard::read(&X { c: match x11rb::connect(None) { Ok((c, _)) => c, Err(_) => return }, root, atoms: Mutex::default() }).and_then(|k| k.find(&[named_symbol("esc")])).map_or(9, |(k, _)| k);
+        debug!("x11", "watching Esc on key code {escape}, ignoring devices {tester:?}");
         while let Ok(event) = c.wait_for_event() {
-            if let Event::XinputRawKeyPress(key) = event { if key.detail == escape as u32 && !tester.contains(&key.sourceid) { stop() } }
+            if let Event::XinputRawKeyPress(key) = event { if key.detail == escape as u32 && !tester.contains(&key.sourceid) { debug!("x11", "Esc on device {}", key.sourceid); stop() } }
         }
+        debug!("x11", "lost the connection that watches Esc");
     });
 }
 

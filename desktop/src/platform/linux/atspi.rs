@@ -87,15 +87,21 @@ mod serde_free {
 
 pub fn read_ui(window: &Window, query: Option<&str>, limit: usize) -> Res<Vec<Element>> {
     let tree = Tree::open().ok_or("This desktop has no accessibility service (AT-SPI). Use the screenshot.")?;
-    let Some(app) = tree.app(window.pid) else { return Ok(Vec::new()) };
+    let Some(app) = tree.app(window.pid) else {
+        debug!("atspi", "{:?} (pid {}) is not on the accessibility bus", window.ids, window.pid);
+        return Ok(Vec::new());
+    };
     let reading = Reading::of(&tree, &app, window);
-    let end = Instant::now() + Duration::from_secs(4);
+    let started = Instant::now();
+    let end = started + Duration::from_secs(4);
     let (mut waiting, mut found) = (VecDeque::from([app]), Vec::new());
     while let Some(node) = waiting.pop_front() {
         if found.len() >= limit || Instant::now() > end { break }
         found.extend(tree.describe(&node, &reading).filter(|e| e.fits(query)));
         waiting.extend(tree.children(&node));
     }
+    // A read that ends with nodes left hit the limit or the 4 seconds.
+    debug!("atspi", "{:?}: {} controls in {:?}, {} nodes left, offset {:?}", window.ids, found.len(), started.elapsed(), waiting.len(), reading.offset);
     Ok(found)
 }
 
